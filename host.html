@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fault Finders: host console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div id="demoBar" class="demo hidden">Demo mode: open the player page in another tab of this browser to test. Add your Firebase config to play across computers.</div>
+<header class="top">
+  <div class="brand" id="logo">Fault Finders <span class="pill">Host console</span></div>
+  <div class="top-right" id="topRight"></div>
+</header>
+
+<!-- Setup -->
+<section id="setup" class="wrap" style="max-width:1100px">
+  <div class="main">
+    <div><h1 class="big">Build today's game</h1><p class="lead">Choose how people play and which activities to run. You'll get a join code to share in the Teams chat.</p></div>
+    <div id="resume"></div>
+    <form id="setupForm" class="card" style="display:flex;flex-direction:column;gap:20px">
+      <div class="grid2">
+        <div><label class="lbl" for="sName">Your name (shown to players)</label><input id="sName" class="input" maxlength="24" required></div>
+        <div><span class="lbl">Play mode</span>
+          <div class="seg" role="group" aria-label="Play mode"><button type="button" data-mode="teams" aria-pressed="true">Teams</button><button type="button" data-mode="solo" aria-pressed="false">Individual</button></div></div>
+      </div>
+      <div id="teamCountRow"><label class="lbl" for="sTeams">Number of teams</label>
+        <select id="sTeams" class="input" style="max-width:220px"><option>2</option><option selected>3</option><option>4</option></select>
+        <p class="muted" style="margin:6px 0 0">Players are placed in the smallest team when they join. You can shuffle or move them in the lobby.</p></div>
+      <fieldset style="border:0;padding:0;margin:0"><legend class="lbl">Activities</legend><div class="grid2" id="sActs"></div></fieldset>
+      <button class="btn lg green" type="submit">Create game and open the lobby</button>
+    </form>
+  </div>
+</section>
+
+<!-- Console -->
+<section id="console" class="wrap hidden">
+  <div class="main" id="hmain"></div>
+  <aside class="side">
+    <div class="card"><h2>Run order</h2><div class="steps" id="steps"></div></div>
+    <div class="card"><h2>Leaderboard</h2><div id="hboard"></div></div>
+    <div class="card chat">
+      <div class="chat-h"><strong style="color:var(--logo);padding:6px">Chat</strong> <span class="muted">You see every team's messages</span></div>
+      <div class="chat-list" id="chatList" aria-live="polite"></div>
+      <form class="chat-f" id="chatForm"><label for="chatInput" class="sr">Message everyone</label>
+        <input id="chatInput" class="input" maxlength="300" autocomplete="off" placeholder="Message everyone"><button class="btn" type="submit">Send</button></form>
+    </div>
+  </aside>
+</section>
+<script type="module" src="assets/host.js"></script>
+</body>
+</html>
