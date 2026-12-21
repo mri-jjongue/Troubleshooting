@@ -1,6 +1,6 @@
 // Shared helpers for host and player pages.
 import { db } from './db.js';
-import { ACTIVITIES } from './content.js';
+import { ACTIVITIES, SPOTS } from './content.js';
 
 export const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0, O, 1, I
 export const makeCode = () => Array.from({ length: 6 }, () => ALPH[Math.floor(Math.random() * ALPH.length)]).join('');
@@ -28,7 +28,9 @@ export const PATHS = {
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z',
   people: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a6 6 0 0112 0v1M17 11a3 3 0 100-6M22 21v-1a5 5 0 00-4-5',
   coin: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v10M15 9.5c0-1.4-1.3-2-3-2s-3 .6-3 2 1.3 1.8 3 2.2 3 .8 3 2.3-1.3 2-3 2-3-.6-3-2',
-  chat: 'M4 5h16v11H9l-5 4z'
+  chat: 'M4 5h16v11H9l-5 4z',
+  heart: 'M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z',
+  replay: 'M4 4v6h6M20 20v-6h-6M5.5 15a7 7 0 0011.9 2.5L20 14M18.5 9A7 7 0 006.6 6.5L4 10'
 };
 export const AVATAR_KEYS = ['lens', 'bolt', 'bulb', 'wrench', 'head', 'target'];
 export const icon = (k, size = 20, stroke = 'currentColor', w = 2.2) =>
@@ -52,9 +54,18 @@ export const sideName = (G, id) => (isTeams(G) ? G.teams?.[id]?.name : G.players
 export const sideColor = (G, id) => (isTeams(G) ? G.teams?.[id] : null) || { color: '#007AC6', fg: '#FFFFFF' };
 
 export const gamePath = (code, p = '') => `games/${code}${p ? '/' + p : ''}`;
-export const addScore = (code, side, pts) => side && db.tx(gamePath(code, `scores/${side}`), (v) => (v || 0) + pts);
+// Warm-up rounds: points are not added to the leaderboard.
+let warm = false;
+export const setWarmup = (v) => { warm = !!v; };
+export const addScore = (code, side, pts) => !warm && side && db.tx(gamePath(code, `scores/${side}`), (v) => (v || 0) + pts);
 export const bump = (code, pid, k, n = 1) => pid && db.tx(gamePath(code, `stats/${pid}/${k}`), (v) => (v || 0) + n);
 
+// Same shuffle on every screen for a given seed (so all players see the same order).
+export function seededShuffle(arr, seed) {
+  let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  const rnd = () => { h += 0x6D2B79F5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a;
+}
 export const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 export const timeLeft = (G) => (G?.state?.endsAt ? G.state.endsAt - Date.now() : null);
 export const timeUp = (G) => { const t = timeLeft(G); return t !== null && t <= 0; };
@@ -109,6 +120,11 @@ export function computeBadges(G) {
   const saver = Object.entries(G.auction?.diagnosis || {}).filter(([, d]) => d.correct)
     .map(([s]) => ({ s, left: 100 - (G.auction?.spent?.[s] || 0) })).sort((a, b) => b.left - a.left)[0];
   if (saver) out.push({ icon: 'coin', name: 'Big Saver', why: `Solved the auction with ${saver.left} points left`, who: sideName(G, saver.s) });
+  const wv = {}; Object.values(G.reply?.votes || {}).forEach((sd) => { wv[sd] = (wv[sd] || 0) + 1; });
+  const ws = Object.entries(wv).sort((a, b) => b[1] - a[1])[0];
+  if (ws && G.reply?.phase === 'reveal') out.push({ icon: 'chat', name: 'Wordsmith', why: `Most votes for their customer reply (${ws[1]})`, who: sideName(G, ws[0]) });
+  const fav = list(G.reflect?.posts).map((p) => ({ ...p, n: Object.keys(p.likes || {}).length })).sort((a, b) => b.n - a.n)[0];
+  if (fav && fav.n > 0) out.push({ icon: 'heart', name: 'Crowd Favourite', why: `Most liked reflection (${fav.n} ${fav.n === 1 ? 'like' : 'likes'})`, who: fav.name });
   return out;
 }
 export function renderBadges(G) {
@@ -119,10 +135,11 @@ export function renderBadges(G) {
 }
 
 // ---------- Debrief ----------
-export function renderDebrief(act) {
+export function renderDebrief(act, G) {
   const a = ACTIVITIES[act]; if (!a) return '';
+  const rows = act === 'spot' ? (SPOTS[G?.spot?.scenario] || SPOTS.charges).debrief : a.debrief.rows;
   return `<h1 class="big">${esc(a.debrief.title)}</h1><p class="lead">${esc(a.debrief.intro)}</p>
   <div class="debrief"><div class="dh">In the game</div><div class="dh">In your role</div><div class="dh">The idea from your eLearning</div>
-  ${a.debrief.rows.map((r) => `<div class="dc g">${icon('check', 16, '#0F845A', 3)} ${esc(r[0])}</div><div class="dc">${esc(r[1])}</div><div class="dc c">${esc(r[2])}</div>`).join('')}</div>
+  ${rows.map((r) => `<div class="dc g">${icon('check', 16, '#0F845A', 3)} ${esc(r[0])}</div><div class="dc">${esc(r[1])}</div><div class="dc c">${esc(r[2])}</div>`).join('')}</div>
   <div class="card soft"><h3>Talk it through</h3><ul>${a.debrief.discuss.map((d) => `<li>${esc(d)}</li>`).join('')}</ul></div>`;
 }

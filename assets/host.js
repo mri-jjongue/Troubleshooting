@@ -2,12 +2,12 @@
 import { db, demoMode } from './db.js';
 import {
   esc, list, patch, mount, icon, LOGO, TEAM_SET, isTeams, sides, sideName, sideColor, makeCode,
-  gamePath, addScore, bump, fmt, timeLeft, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked
+  gamePath, addScore, bump, fmt, timeLeft, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup
 } from './core.js';
-import { ACTIVITIES, ACTIVITY_ORDER, SPOT_DIFFS, FAULTS, TWENTY_LIMIT, AUCTIONS, AUCTION_BUDGET, PERSONAS } from './content.js';
+import { ACTIVITIES, ACTIVITY_ORDER, SPOTS, SPOT_ORDER, FAULTS, TWENTY_LIMIT, AUCTIONS, AUCTION_BUDGET, PERSONAS, REFLECT_PROMPTS, SORT_CATS, TRIAGE_SETS, ESCALATE_SETS, ORDER_SETS, BLIND, BLIND_ORDER, blindPanel, REPLIES, TEAMS_ONLY } from './content.js';
 
 const $ = (s) => document.querySelector(s);
-let code = null, G = null, view = 'lobby', lastScreenKey = '', mode = 'teams', replyTo = null;
+let code = null, G = null, view = 'lobby', lastScreenKey = '', mode = 'teams', replyTo = null, prepFor = null;
 const P = (p) => gamePath(code, p);
 const joinUrl = () => new URL('index.html?code=' + code, location.href).href;
 
@@ -67,17 +67,20 @@ function render() {
   if (!G || !G.meta) return;
   const st = G.state || {};
   const key = st.screen + st.act + st.round;
-  if (key !== lastScreenKey) { lastScreenKey = key; view = st.screen === 'activity' || st.screen === 'debrief' ? st.act : st.screen === 'results' ? 'results' : view; }
+  setWarmup(st.screen === 'activity' && !!st.warmup);
+  if (key !== lastScreenKey) { lastScreenKey = key; prepFor = null; view = st.screen === 'activity' || st.screen === 'debrief' ? st.act : st.screen === 'results' ? 'results' : st.screen === 'reflect' ? 'reflect' : view; }
   const acts = ACTIVITY_ORDER.filter((a) => G.meta.acts?.[a]);
-  patch($('#steps'), [['lobby', 'Lobby', `${list(G.players).length} joined`], ...acts.map((a) => [a, ACTIVITIES[a].name, st.act === a && st.screen !== 'lobby' && st.screen !== 'results' ? (st.screen === 'debrief' ? 'Debrief showing' : 'Live now') : `About ${ACTIVITIES[a].minutes} min`]), ['results', 'Final results', 'Podium and badges']]
-    .map(([id, n, sub]) => `<button data-act="view" data-v="${id}" class="${view === id ? 'on' : ''}">${id === st.act && st.screen === 'activity' ? icon('bolt', 18, '#FAA41A') : icon('check', 18, '#5C5D5F')}<span>${esc(n)}<small>${esc(sub)}</small></span></button>`).join(''));
+  patch($('#steps'), [['lobby', 'Lobby', `${list(G.players).length} joined`], ...acts.map((a) => [a, ACTIVITIES[a].name, st.act === a && (st.screen === 'activity' || st.screen === 'debrief') ? (st.screen === 'debrief' ? 'Debrief showing' : `Live now, round ${G.rounds?.[a] || 1}`) : G.rounds?.[a] ? `${G.rounds[a]} ${G.rounds[a] === 1 ? 'round' : 'rounds'} played` : `About ${ACTIVITIES[a].minutes} min`]),
+    ['results', 'Final results', 'Podium and badges'], ['reflect', 'Reflections', st.screen === 'reflect' ? 'Live now' : `Wrap-up, ${list(G.reflect?.posts).length} posts`]]
+    .map(([id, n, sub]) => `<button data-act="view" data-v="${id}" class="${view === id ? 'on' : ''}">${(id === st.act && st.screen === 'activity') || (id === 'reflect' && st.screen === 'reflect') ? icon('bolt', 18, '#FAA41A') : icon('check', 18, '#5C5D5F')}<span>${esc(n)}<small>${esc(sub)}</small></span></button>`).join(''));
   patch($('#hboard'), renderLeaderboard(G));
   const cl = $('#chatList'); const atBottom = cl.scrollHeight - cl.scrollTop - cl.clientHeight < 40;
   patch(cl, renderChat(G, { isHost: true })); if (atBottom) cl.scrollTop = cl.scrollHeight;
   if (view === 'lobby') return lobby();
   if (view === 'results') return results();
+  if (view === 'reflect') return st.screen === 'reflect' ? reflectLive() : reflectPrep();
   const live = st.act === view && (st.screen === 'activity' || st.screen === 'debrief');
-  return live ? control(view) : prepare(view);
+  return live && prepFor !== view ? control(view) : prepare(view);
 }
 
 // ---------- Lobby ----------
@@ -106,21 +109,35 @@ function lobby() {
 }
 
 // ---------- Prepare an activity ----------
+const OPTIONS = {
+  spot: { label: 'Which screen?', items: () => SPOT_ORDER.map((id) => ({ id, text: `${SPOTS[id].name}: "${SPOTS[id].quote}"` })) },
+  twenty: { label: 'Which problem are you thinking of?', items: () => FAULTS.map((f) => ({ id: f.id, text: `${f.title} (${f.answer})` })) },
+  auction: { label: 'Which scenario?', items: () => AUCTIONS.map((x) => ({ id: x.id, text: x.title })) },
+  vague: { label: 'Which customer will you play?', items: () => PERSONAS.map((p) => ({ id: p.id, text: `${p.customer}: "${p.opening}"` })) },
+  triage: { label: 'Which queue?', items: () => TRIAGE_SETS.map((x) => ({ id: x.id, text: x.name })) },
+  escalate: { label: 'Which set of tickets?', items: () => ESCALATE_SETS.map((x) => ({ id: x.id, text: x.name })) },
+  order: { label: 'Which process?', items: () => ORDER_SETS.map((x) => ({ id: x.id, text: x.name })) },
+  blind: { label: 'Which screen?', items: () => BLIND_ORDER.map((id) => ({ id, text: `${BLIND[id].name}: "${BLIND[id].quote}"` })) },
+  reply: { label: 'Which customer message?', items: () => REPLIES.map((x) => ({ id: x.id, text: `${x.name}: "${x.message}"` })) }
+};
 function prepare(act) {
   const a = ACTIVITIES[act];
-  const picker = {
-    spot: '',
-    twenty: `<label class="lbl" for="pPick">Which problem are you thinking of?</label><select id="pPick" class="input">${FAULTS.map((f) => `<option value="${f.id}">${esc(f.title)} (${esc(f.answer)})</option>`).join('')}</select>`,
-    auction: `<label class="lbl" for="pPick">Scenario</label><select id="pPick" class="input">${AUCTIONS.map((s) => `<option value="${s.id}">${esc(s.title)}</option>`).join('')}</select>`,
-    vague: `<label class="lbl" for="pPick">Customer to play</label><select id="pPick" class="input">${PERSONAS.map((p) => `<option value="${p.id}">${esc(p.customer)}: "${esc(p.opening)}"</option>`).join('')}</select>`
-  }[act];
-  mount($('#hmain'), 'prep-' + act, () => `<div class="card" style="display:flex;flex-direction:column;gap:18px">
-    <div><h1 class="big">${esc(a.name)}</h1><p class="lead">${esc(a.skill)}.</p></div>
+  const played = G.played?.[act] || {};
+  const n = G.rounds?.[act] || 0;
+  const opts = OPTIONS[act].items();
+  const pick = (opts.find((o) => !played[o.id]) || opts[0]).id;
+  mount($('#hmain'), `prep-${act}-${n}`, () => `<div class="card" style="display:flex;flex-direction:column;gap:18px">
+    <div><div class="row"><h1 class="big">${esc(a.name)}</h1><span class="chip ${n ? 'g' : 'o'}">Round ${n + 1}${n ? '' : ': warm-up'}</span></div><p class="lead">${esc(a.skill)}.</p></div>
     <div class="howto"><strong>What players see:</strong> ${esc(a.how)}</div>
-    ${picker ? `<div>${picker}</div>` : ''}
-    <div><label class="lbl" for="pMins">Time limit (minutes)</label><input id="pMins" class="input" type="number" min="1" max="30" value="${a.minutes}" style="max-width:140px"></div>
-    <div class="row"><button class="btn lg" data-act="start" data-a="${act}">Start ${esc(a.name)} for everyone</button>
-    ${G.state?.screen === 'activity' ? `<span class="muted">This ends ${esc(ACTIVITIES[G.state.act]?.name || '')}, which is still running.</span>` : ''}</div></div>`);
+    <div><label class="lbl" for="pPick">${esc(OPTIONS[act].label)}</label><select id="pPick" class="input">${opts.map((o) => `<option value="${o.id}" ${o.id === pick ? 'selected' : ''}>${played[o.id] ? '(Played) ' : ''}${esc(o.text)}</option>`).join('')}</select>
+      <p class="muted" style="margin:6px 0 0">${opts.length} options. Ones you've already played today are marked.</p></div>
+    <div class="row" style="gap:28px;align-items:flex-end">
+      <div><label class="lbl" for="pMins">Time limit (minutes)</label><input id="pMins" class="input" type="number" min="1" max="30" value="${a.minutes}" style="max-width:140px"></div>
+      <label class="row" style="color:var(--logo);font-weight:500;height:48px"><input type="checkbox" id="pWarm" ${n ? '' : 'checked'} style="width:20px;height:20px"> Warm-up round: points don't count</label></div>
+    ${TEAMS_ONLY[act] && !isTeams(G) ? '<div class="howto" style="background:rgba(250,164,26,.25)"><strong>This activity needs teams.</strong> Your game is set to Individual play, so pick another activity.</div>' : ''}
+    <div class="row"><button class="btn lg" data-act="start" data-a="${act}" ${TEAMS_ONLY[act] && !isTeams(G) ? 'disabled' : ''}>Start round ${n + 1} for everyone</button>
+    ${G.state?.screen === 'activity' || G.state?.screen === 'debrief' ? `<span class="muted">This ends ${esc(ACTIVITIES[G.state.act]?.name || '')} round ${G.rounds?.[G.state.act] || 1}, which is still showing.</span>` : ''}
+    ${prepFor === act ? '<button class="btn ghost" data-act="cancelPrep">Back to the current round</button>' : ''}</div></div>`);
 }
 
 // ---------- Live control ----------
@@ -128,26 +145,27 @@ function control(act) {
   const a = ACTIVITIES[act], st = G.state;
   const deb = st.screen === 'debrief';
   const built = mount($('#hmain'), `ctl-${act}-${st.round}`, () => `
-    <div class="hud"><h1>${esc(a.name)}</h1><div class="bar"><i data-bar style="width:100%"></i></div><span class="timer" data-timer>--:--</span>
+    <div class="hud"><h1>${esc(a.name)}</h1><span class="chip ${st.warmup ? 'o' : 'g'}">Round ${G.rounds?.[act] || 1}${st.warmup ? ': warm-up' : ''}</span><div class="bar"><i data-bar style="width:100%"></i></div><span class="timer" data-timer>--:--</span>
       <div class="row"><button class="btn ghost-w sm" data-act="addMin">Add 1 min</button><button class="btn ghost-w sm" data-act="endNow">End now</button></div></div>
     <div class="row" id="ctlBtns"></div>
     <div id="ctlBody"></div>`);
   patch($('#ctlBtns'), (deb ? `<button class="btn ghost" data-act="backToGame">Back to the game screen</button>` : `<button class="btn green" data-act="debrief">Show the real-world debrief to everyone</button>`) +
-    `<button class="btn ghost" data-act="toLobby">Back to lobby</button>` + (deb ? `<span class="muted">Players are seeing the debrief.</span>` : ''));
-  if (deb) { mount($('#ctlBody'), 'deb', () => `<div class="card">${renderDebrief(act)}</div>`); return; }
+    `<button class="btn ghost" data-act="again">${icon('replay', 18, '#007AC6')} Play another round</button><button class="btn ghost" data-act="toLobby">Back to lobby</button>` + (deb ? `<span class="muted">Players are seeing the debrief.</span>` : ''));
+  if (deb) { mount($('#ctlBody'), 'deb', () => `<div class="card">${renderDebrief(act, G)}</div>`); return; }
   if ($('#ctlBody').dataset.key === 'deb') $('#ctlBody').dataset.key = '';
-  ({ spot: ctlSpot, twenty: ctlTwenty, auction: ctlAuction, vague: ctlVague })[act](built);
+  ({ spot: ctlSpot, twenty: ctlTwenty, auction: ctlAuction, vague: ctlVague, triage: () => ctlSort('triage'), escalate: () => ctlSort('escalate'), order: ctlOrder, blind: ctlBlind, reply: ctlReply })[act](built);
 }
 
 function ctlSpot() {
   const sp = G.spot || {};
-  mount($('#ctlBody'), 'spot', () => `<div class="card"><div class="row between"><h2>Progress</h2><button class="btn ghost sm" data-act="spotReveal" id="revBtn">Reveal answers</button></div><div id="spotProg" style="display:flex;flex-direction:column;gap:12px"></div>
+  const sc = SPOTS[sp.scenario] || SPOTS.charges, DIFFS = sc.diffs;
+  mount($('#ctlBody'), 'spot-' + sp.scenario, () => `<div class="card"><div class="row between"><h2>Progress</h2><button class="btn ghost sm" data-act="spotReveal" id="revBtn">Reveal answers</button></div><div id="spotProg" style="display:flex;flex-direction:column;gap:12px"></div>
     <div class="row" style="margin-top:14px;font-size:13px"><span class="row"><span style="width:12px;height:12px;border-radius:3px;background:var(--green)"></span>Found</span><span class="row"><span style="width:12px;height:12px;border-radius:3px;background:var(--orange)"></span>Found with a hint (half points)</span></div></div>
-    <div class="card"><h2>The ${Object.keys(SPOT_DIFFS).length} differences</h2><div class="row">${Object.values(SPOT_DIFFS).map((d) => `<span class="chip ok">${esc(d)}</span>`).join('')}</div></div>`);
-  const ids = Object.keys(SPOT_DIFFS);
+    <div class="card"><h2>${esc(sc.name)}: the ${Object.keys(DIFFS).length} differences</h2><div class="row">${Object.values(DIFFS).map((d) => `<span class="chip ok">${esc(d)}</span>`).join('')}</div></div>`);
+  const ids = Object.keys(DIFFS);
   patch($('#spotProg'), sides(G).map((s) => {
     const f = sp.found?.[s.id] || {};
-    return `<div class="prog"><strong>${esc(s.name)}</strong><div class="cells">${ids.map((id) => `<span class="${f[id] ? (f[id].hint ? 'h' : 'f') : ''}" title="${esc(SPOT_DIFFS[id])}"></span>`).join('')}</div>
+    return `<div class="prog"><strong>${esc(s.name)}</strong><div class="cells">${ids.map((id) => `<span class="${f[id] ? (f[id].hint ? 'h' : 'f') : ''}" title="${esc(DIFFS[id])}"></span>`).join('')}</div>
       <span>${Object.keys(f).length} of ${ids.length}</span><strong style="text-align:right">${G.scores?.[s.id] || 0}</strong></div>`;
   }).join('') || '<p class="empty">No players yet.</p>');
   $('#revBtn').disabled = !!sp.reveal;
@@ -213,13 +231,98 @@ function ctlVague() {
   $('#vRev').disabled = !!v.revealed;
 }
 
+// ---------- New activities: host controls ----------
+function ctlSort(act) {
+  const node = G[act] || {};
+  const set = (act === 'triage' ? TRIAGE_SETS : ESCALATE_SETS).find((x) => x.id === node.set); if (!set) return;
+  const cats = SORT_CATS[act], lab = (id) => cats.find((c) => c.id === id)?.label || id;
+  mount($('#ctlBody'), 'sort-' + act + node.set, () => `<div class="card"><div class="row between"><h2>${esc(set.name)}</h2><button class="btn green" data-act="sortReveal" id="sRev">Reveal answers to everyone</button></div><div id="sortTeams"></div></div>
+    <div class="card"><h2>Answers and how teams voted</h2><ul class="qlist" id="sItems" style="max-height:none"></ul></div>`);
+  patch($('#sortTeams'), `<table class="htable"><thead><tr><th>Team</th><th>Answered</th><th>Status</th></tr></thead><tbody>${sides(G).map((s) => {
+    const n = Object.keys(node.ans?.[s.id] || {}).length, l = node.locked?.[s.id];
+    return `<tr><td><strong>${esc(s.name)}</strong></td><td>${n} of ${set.items.length}</td><td>${l ? `<span class="chip g">Locked in: ${l.score} pts</span>` : '<span class="muted">Deciding</span>'}</td></tr>`;
+  }).join('')}</tbody></table>`);
+  patch($('#sItems'), set.items.map((it) => `<li><div class="qbody"><strong>${esc(it.text)}</strong><div class="who">${esc(it.why)}</div>
+    <div class="row" style="margin-top:6px">${sides(G).map((s) => { const a = node.ans?.[s.id]?.[it.id]; return a ? `<span class="chip ${a === it.answer ? 'ok' : 'o'}">${esc(s.name)}: ${esc(lab(a))}</span>` : ''; }).join('')}</div></div>
+    <span class="chip g" style="white-space:nowrap">${esc(lab(it.answer))}</span></li>`).join(''));
+  $('#sRev').disabled = !!node.reveal;
+}
+function ctlOrder() {
+  const node = G.order || {}, set = ORDER_SETS.find((x) => x.id === node.set); if (!set) return;
+  mount($('#ctlBody'), 'order-' + node.set, () => `<div class="card"><div class="row between"><h2>${esc(set.name)}</h2><button class="btn green" data-act="ordReveal" id="oRev">Reveal the right order</button></div><div id="oTeams"></div></div>
+    <div class="card"><h2>The right order</h2><ol class="olist">${set.steps.map((st, i) => `<li><span class="onum">${i + 1}</span><span class="otxt">${esc(st)}</span></li>`).join('')}</ol></div>`);
+  patch($('#oTeams'), `<table class="htable"><thead><tr><th>Team</th><th>Status</th></tr></thead><tbody>${sides(G).map((s) => {
+    const l = node.locked?.[s.id];
+    return `<tr><td><strong>${esc(s.name)}</strong></td><td>${l ? `<span class="chip g">Locked in: ${l.right} of ${set.steps.length} right, ${l.score} pts</span>` : node.ord?.[s.id] ? '<span class="muted">Sorting</span>' : '<span class="muted">Not started</span>'}</td></tr>`;
+  }).join('')}</tbody></table>`);
+  $('#oRev').disabled = !!node.reveal;
+}
+function ctlBlind() {
+  const node = G.blind || {}, sc = BLIND[node.screen]; if (!sc) return;
+  mount($('#ctlBody'), 'blind-' + node.screen, () => `<div class="card"><div class="row between"><h2>${esc(sc.name)}</h2><button class="btn green" data-act="blindReveal" id="bRev">Reveal answers</button></div>
+    <p style="margin:0 0 12px">The customer says: "${esc(sc.quote)}"</p><div id="bTeams" style="display:flex;flex-direction:column;gap:12px"></div></div>
+    <div class="grid2" style="align-items:start"><div><h2 style="font-size:17px;margin-bottom:8px">Customer's screen (describers see this)</h2>${blindPanel(node.screen, 'reveal')}</div>
+    <div class="card"><h2>The ${Object.keys(sc.diffs).length} differences</h2><div class="row">${Object.values(sc.diffs).map((d) => `<span class="chip ok">${esc(d)}</span>`).join('')}</div></div></div>`);
+  const ids = Object.keys(sc.diffs);
+  patch($('#bTeams'), sides(G).map((s) => {
+    const f = node.found?.[s.id] || {}; const chosen = node.describer?.[s.id];
+    const d = chosen && G.players?.[chosen]?.team === s.id ? chosen : list(G.players).filter((p) => p.team === s.id).sort((a, b) => a.joined - b.joined || (a.id < b.id ? -1 : 1))[0]?.id;
+    return `<div class="prog"><strong>${esc(s.name)}<div class="muted" style="font-weight:400">Describer: ${esc(G.players?.[d]?.name || 'none')}</div></strong><div class="cells" style="grid-template-columns:repeat(${ids.length},minmax(0,1fr))">${ids.map((id) => `<span class="${f[id] ? 'f' : ''}" title="${esc(sc.diffs[id])}"></span>`).join('')}</div>
+      <span>${Object.keys(f).length} of ${ids.length}</span><strong style="text-align:right">${G.scores?.[s.id] || 0}</strong></div>`;
+  }).join(''));
+  $('#bRev').disabled = !!node.reveal;
+}
+function ctlReply() {
+  const node = G.reply || {}, sc = REPLIES.find((x) => x.id === node.scenario); if (!sc) return;
+  const phase = node.phase || 'writing';
+  mount($('#ctlBody'), 'reply-' + node.scenario, () => `<div class="card"><div class="row between"><h2>${esc(sc.name)}</h2><div class="row" id="rpBtns"></div></div><p class="muted" id="rpPhase" style="margin:0"></p></div>
+    <div class="grid2" style="align-items:start"><div class="card dark"><div class="muted light">Customer's message</div><div class="speech" style="margin-top:8px">"${esc(sc.message)}"</div>
+      <div class="muted light" style="margin-top:14px">What a great reply includes (players see this at the reveal)</div><ul class="facts">${sc.checklist.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>
+    <div id="rpList" style="display:flex;flex-direction:column;gap:12px"></div></div>`);
+  const counts = {}; Object.values(node.votes || {}).forEach((v) => { counts[v] = (counts[v] || 0) + 1; });
+  const n = Object.keys(node.replies || {}).length, voters = Object.keys(node.votes || {}).length;
+  patch($('#rpBtns'), phase === 'writing' ? `<button class="btn green" data-act="replyVote" ${n ? '' : 'disabled'}>Close writing and start voting</button>`
+    : phase === 'voting' ? `<button class="btn green" data-act="replyReveal">Reveal votes and award points</button>` : '<span class="chip g">Votes revealed and points awarded</span>');
+  patch($('#rpPhase'), phase === 'writing' ? `${n} of ${sides(G).length} replies submitted.` : phase === 'voting' ? `${voters} ${voters === 1 ? 'person has' : 'people have'} voted. Replies are shown to players without team names.` : 'Click Host\'s pick on your favourite for 50 bonus points.');
+  patch($('#rpList'), Object.entries(node.replies || {}).map(([sd, r]) => `<div class="post ${node.pick === sd ? 'lit' : ''}"><span class="post-p">${esc(sideName(G, sd))}${phase !== 'writing' ? `: ${counts[sd] || 0} ${counts[sd] === 1 ? 'vote' : 'votes'}` : ''}</span><p>${esc(r.text)}</p>
+    ${phase === 'reveal' ? (node.pick ? (node.pick === sd ? '<span class="chip g">Host\'s pick +50</span>' : '') : `<button class="btn sm ghost" data-act="replyPick" data-s="${sd}">Host's pick (+50)</button>`) : ''}</div>`).join('') || '<div class="card"><p class="empty">Replies appear here as teams submit them.</p></div>');
+}
+
+// ---------- Reflections ----------
+function reflectPrep() {
+  mount($('#hmain'), 'reflectPrep', () => `<div class="card" style="display:flex;flex-direction:column;gap:18px">
+    <div><h1 class="big">Reflections</h1><p class="lead">Players pick a prompt and post a reflection to a shared wall. Everyone can like posts, and you can spotlight one to talk about.</p></div>
+    <fieldset style="border:0;padding:0;margin:0"><legend class="lbl">Prompts players can choose from</legend><div class="grid2">
+      ${Object.entries(REFLECT_PROMPTS).map(([k, v]) => `<label class="card soft row" style="cursor:pointer"><input type="checkbox" name="rp" value="${k}" checked style="width:20px;height:20px"> <strong style="color:var(--logo)">${esc(v)}</strong></label>`).join('')}
+    </div></fieldset>
+    <div><button class="btn lg green" data-act="reflectStart">Open the reflection wall for everyone</button></div></div>`);
+}
+function reflectLive() {
+  mount($('#hmain'), 'reflectLive', () => `<div class="card dark"><div class="row between"><h1 class="big">Reflection wall</h1>
+      <div class="row"><button class="btn green" data-act="copyReflections">Copy all reflections</button>${G.meta.status === 'ended' ? '<span class="chip o">Game ended</span>' : '<button class="btn ghost-w" data-act="endGame">End game</button>'}</div></div>
+      <p class="lead light" id="rCount"></p><div id="rSpot"></div></div>
+    <div class="wall" id="rWall"></div>`);
+  const r = G.reflect || {};
+  const posts = list(r.posts).sort((a, b) => (a.id < b.id ? 1 : -1));
+  patch($('#rCount'), `${posts.length} ${posts.length === 1 ? 'reflection' : 'reflections'} from ${new Set(posts.map((p) => p.pid)).size} people. Click Spotlight to show one large on everyone's screen.`);
+  const sp = r.spotlight && r.posts?.[r.spotlight];
+  patch($('#rSpot'), sp ? spotlightCard(sp) : '');
+  patch($('#rWall'), posts.length ? posts.map((p) => `<div class="post ${r.spotlight === p.id ? 'lit' : ''}">
+    <span class="post-p">${esc(REFLECT_PROMPTS[p.prompt] || '')}</span><p>${esc(p.text)}</p>
+    <div class="row between"><span class="row">${avatarSmall(p)}<strong style="color:var(--logo)">${esc(p.name)}</strong></span><span class="likes">${icon('heart', 16, '#FF6C36')} ${Object.keys(p.likes || {}).length}</span></div>
+    <div class="row"><button class="btn sm ${r.spotlight === p.id ? 'dark' : 'ghost'}" data-act="spotlight" data-p="${p.id}">${r.spotlight === p.id ? 'Remove spotlight' : 'Spotlight'}</button><button class="btn sm ghost" data-act="hidePost" data-p="${p.id}">Remove</button></div></div>`).join('')
+    : '<div class="card"><p class="empty">Reflections appear here as players post them.</p></div>');
+}
+const avatarSmall = (p) => `<span class="av" style="width:28px;height:28px">${icon(p.avatar, 15, '#BBD437', 2.4)}</span>`;
+const spotlightCard = (p) => `<div class="spot-card"><span class="post-p">${esc(REFLECT_PROMPTS[p.prompt] || '')}</span><p>"${esc(p.text)}"</p><strong>${esc(p.name)}</strong></div>`;
+
 // ---------- Results ----------
 function results() {
   const showing = G.state?.screen === 'results';
   mount($('#hmain'), 'results', () => `<div class="card"><div class="row between"><h1 class="big">Final results</h1><div class="row" id="resBtns"></div></div><div id="resBoard" style="margin-top:18px"></div></div>
     <div class="card dark"><h2>Badges unlocked</h2><div id="resBadges"></div></div>`);
   patch($('#resBtns'), (showing ? '<span class="chip g">Showing on everyone\'s screen</span>' : '<button class="btn green" data-act="showResults">Show results to everyone</button>') +
-    (G.meta.status === 'ended' ? '<span class="chip o">Game ended</span>' : '<button class="btn ghost" data-act="endGame">End game</button>'));
+    '<button class="btn" data-act="view" data-v="reflect">Next: Reflections</button>' + (G.meta.status === 'ended' ? '<span class="chip o">Game ended</span>' : '<button class="btn ghost" data-act="endGame">End game</button>'));
   const r = ranked(G);
   patch($('#resBoard'), `<div class="grid3" style="align-items:end">${[1, 0, 2].map((i) => r[i] ? `<div style="text-align:center"><strong style="color:var(--logo);font-size:18px">${esc(r[i].name)}</strong>
     <div class="muted">${r[i].score} pts</div><div style="height:${[190, 140, 100][i]}px;background:${['#BBD437', '#007AC6', '#044D66'][i]};color:${i ? '#fff' : '#044D66'};border-radius:14px 14px 0 0;margin-top:8px;display:grid;place-items:start center;padding-top:12px;font-size:56px;font-weight:900">${i + 1}</div></div>` : '<div></div>').join('')}</div>`);
@@ -251,10 +354,27 @@ document.addEventListener('click', async (e) => {
     case 'kick': if (confirm('Remove this player from the game?')) db.remove(P(`players/${b.dataset.p}`)); return;
     case 'start': {
       const a = b.dataset.a; const mins = Math.max(1, Math.min(30, +($('#pMins')?.value) || ACTIVITIES[a].minutes));
-      const pick = $('#pPick')?.value;
-      const init = { spot: { started: true }, twenty: { fault: FAULTS.find((f) => f.id === pick) || FAULTS[0] }, auction: { scenario: pick || AUCTIONS[0].id }, vague: { persona: pick || PERSONAS[0].id } }[a];
-      replyTo = null;
-      return db.update(P(''), { state: { screen: 'activity', act: a, endsAt: Date.now() + mins * 60000, duration: mins * 60000, round: Date.now() }, [a]: init });
+      const pick = $('#pPick')?.value || OPTIONS[a].items()[0].id;
+      const warmup = !!$('#pWarm')?.checked;
+      const init = { spot: { scenario: pick }, twenty: { fault: FAULTS.find((f) => f.id === pick) || FAULTS[0] }, auction: { scenario: pick }, vague: { persona: pick },
+        triage: { set: pick }, escalate: { set: pick }, order: { set: pick }, blind: { screen: pick }, reply: { scenario: pick, phase: 'writing' } }[a];
+      replyTo = null; prepFor = null;
+      return db.update(P(''), { state: { screen: 'activity', act: a, endsAt: Date.now() + mins * 60000, duration: mins * 60000, round: Date.now(), warmup }, [a]: init,
+        [`played/${a}/${pick}`]: true, [`rounds/${a}`]: (G.rounds?.[a] || 0) + 1 });
+    }
+    case 'again': prepFor = view; $('#hmain').dataset.key = ''; return render();
+    case 'cancelPrep': prepFor = null; $('#hmain').dataset.key = ''; return render();
+    case 'reflectStart': {
+      const prompts = Object.fromEntries([...document.querySelectorAll('input[name="rp"]:checked')].map((i) => [i.value, true]));
+      if (!Object.keys(prompts).length) return toast('Pick at least one prompt');
+      return db.update(P(''), { state: { screen: 'reflect', act: '', endsAt: 0, duration: 0, round: Date.now() }, 'reflect/prompts': prompts });
+    }
+    case 'spotlight': return db.set(P('reflect/spotlight'), G.reflect?.spotlight === b.dataset.p ? null : b.dataset.p);
+    case 'hidePost': if (confirm('Remove this reflection from the wall?')) db.remove(P(`reflect/posts/${b.dataset.p}`)); return;
+    case 'copyReflections': {
+      const posts = list(G.reflect?.posts).sort((x, y) => (x.id < y.id ? -1 : 1));
+      const txt = Object.entries(REFLECT_PROMPTS).map(([k, label]) => { const ps = posts.filter((p) => p.prompt === k); return ps.length ? `${label}\n${ps.map((p) => `- ${p.name}: ${p.text}${Object.keys(p.likes || {}).length ? ` (${Object.keys(p.likes).length} likes)` : ''}`).join('\n')}` : ''; }).filter(Boolean).join('\n\n');
+      return copy(`Fault Finders reflections (${new Date().toLocaleDateString()})\n\n${txt || 'No reflections yet.'}`, 'All reflections copied');
     }
     case 'addMin': return db.update(P('state'), { endsAt: Math.max(Date.now(), st.endsAt || 0) + 60000, duration: (st.duration || 0) + 60000 });
     case 'endNow': return db.set(P('state/endsAt'), Date.now());
@@ -262,7 +382,19 @@ document.addEventListener('click', async (e) => {
     case 'backToGame': return db.set(P('state/screen'), 'activity');
     case 'toLobby': view = 'lobby'; return db.update(P('state'), { screen: 'lobby', endsAt: 0 });
     case 'showResults': return db.update(P('state'), { screen: 'results', endsAt: 0 });
-    case 'endGame': if (confirm('End the game? Players can no longer join with this code.')) { db.set(P('meta/status'), 'ended'); db.set(P('state/screen'), 'results'); localStorage.removeItem('ff-host-code'); } return;
+    case 'endGame': if (confirm('End the game? Players can no longer join with this code.')) { db.set(P('meta/status'), 'ended'); if (G.state?.screen !== 'reflect') db.set(P('state/screen'), 'results'); localStorage.removeItem('ff-host-code'); } return;
+    case 'sortReveal': return db.set(P(`${st.act}/reveal`), true);
+    case 'ordReveal': return db.set(P('order/reveal'), true);
+    case 'blindReveal': return db.set(P('blind/reveal'), true);
+    case 'replyVote': return db.update(P(''), { 'reply/phase': 'voting', 'state/endsAt': Math.max(st.endsAt || 0, Date.now() + 3 * 60000), 'state/duration': 3 * 60000 });
+    case 'replyReveal': {
+      if (G.reply?.scored) return;
+      const counts = {}; Object.values(G.reply?.votes || {}).forEach((v) => { counts[v] = (counts[v] || 0) + 1; });
+      await db.update(P('reply'), { phase: 'reveal', scored: true });
+      Object.entries(counts).forEach(([sd, c]) => addScore(code, sd, 25 * c));
+      return;
+    }
+    case 'replyPick': if (G.reply?.pick) return; db.set(P('reply/pick'), b.dataset.s); return addScore(code, b.dataset.s, 50);
     case 'spotReveal': return db.set(P('spot/reveal'), true);
     case 'answer': return db.set(P(`twenty/questions/${b.dataset.q}/answer`), b.dataset.v);
     case 'guessRight': {
