@@ -2,8 +2,9 @@
 import { db, demoMode } from './db.js';
 import {
   esc, list, uid, patch, mount, icon, LOGO, AVATAR_KEYS, isTeams, sideOf, sideName, sideColor, sides,
-  gamePath, addScore, bump, fmt, timeLeft, timeUp, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup, seededShuffle, howText
+  gamePath, addScore, bump, fmt, timeLeft, timeUp, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup, seededShuffle, howText, personChip
 } from './core.js';
+import { sound, soundButton, clockFx, maybeIntro, scoreFx, resetScoreFx, confetti, art } from './fx.js';
 import { ACTIVITIES, SPOTS, spotPanel, TWENTY_LIMIT, AUCTIONS, AUCTION_BUDGET, PERSONAS, REFLECT_PROMPTS, SORT_CATS, TRIAGE_SETS, ESCALATE_SETS, ORDER_SETS, BLIND, blindPanel, REPLIES } from './content.js';
 const spotSc = () => SPOTS[G?.spot?.scenario] || SPOTS.charges;
 let reflectPrompt = '';
@@ -25,12 +26,28 @@ function drawAvatars() {
     ${icon(k, 26, k === avatar ? '#BBD437' : '#044D66')}</button>`).join('');
 }
 drawAvatars();
+sound.init('ff-sound', true);
+$('#joinHero').innerHTML = art('join-hero.jpg', 'lens', 'hero-art');
+// Avatars are only for Teams games, so the picker appears once the code points to one.
+let lastLooked = '';
+async function lookUpMode() {
+  const c = $('#jCode').value.trim().toUpperCase();
+  if (c.length !== 6) { $('#avatarSet').classList.add('hidden'); lastLooked = ''; return; }
+  if (c === lastLooked) return; lastLooked = c;
+  const meta = await db.get(gamePath(c, 'meta'));
+  $('#avatarSet').classList.toggle('hidden', meta?.mode !== 'teams');
+}
+$('#jCode').addEventListener('input', lookUpMode);
+lookUpMode();
+let unsub = null;
 
 $('#joinForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  sound.unlock();
   const c = $('#jCode').value.trim().toUpperCase();
   const name = $('#jName').value.trim();
   const err = $('#joinErr');
+  err.style.color = '';
   if (c.length !== 6) { err.textContent = 'Game codes are 6 characters. Check the code in the Teams chat.'; return; }
   if (!name) { err.textContent = 'Enter your name so everyone knows who you are.'; return; }
   err.textContent = 'Joining...';
@@ -45,16 +62,18 @@ $('#joinForm').addEventListener('submit', async (e) => {
   let team = players[pid]?.team || '';
   if (meta.mode === 'teams' && !team) {
     const teams = (await db.get(P('teams'))) || {};
-    const counts = Object.keys(teams).map((t) => [t, Object.values(players).filter((p) => p.team === t).length]);
+    const counts = Object.keys(teams).map((t) => [t, Object.values(players).filter((p) => p.team === t && !p.left).length]);
     counts.sort((a, b) => a[1] - b[1]);
     team = counts[0]?.[0] || '';
   }
-  await db.set(P('players/' + pid), { name, avatar, team, joined: Date.now(), online: true });
+  await db.set(P('players/' + pid), { name, avatar: meta.mode === 'teams' ? avatar : '', team, joined: players[pid]?.joined || Date.now(), online: true });
   db.onDisconnectSet(P('players/' + pid + '/online'), false);
   history.replaceState(null, '', '?code=' + c);
   $('#join').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  db.on(gamePath(c), (v) => { G = v; render(); });
+  resetScoreFx();
+  if (unsub) unsub();
+  unsub = db.on(gamePath(c), (v) => { G = v; render(); });
 });
 $('#jName').value = localStorage.getItem('ff-name') || '';
 
@@ -68,9 +87,11 @@ function render() {
   const s = side();
   const teamName = isTeams(G) ? sideName(G, s) : 'Individual play';
   patch($('#teamPill'), esc(teamName));
-  patch($('#meBar'), `<span><strong style="font-size:18px">${G.scores?.[s] || 0}</strong> pts</span>
+  patch($('#meBar'), `<span class="score-anchor" id="myScore"><strong style="font-size:18px">${G.scores?.[s] || 0}</strong> pts</span>
     <span style="display:flex;align-items:center;gap:8px;background:var(--logo);border-radius:999px;padding:4px 14px 4px 4px">
-    <span class="av" style="width:30px;height:30px;background:var(--green)">${icon(me().avatar, 16, '#044D66', 2.6)}</span>${esc(me().name)}</span>`);
+    ${personChip(G, me(), 30)}${esc(me().name)}</span>${soundButton(sound.on)}<button class="btn ghost-w sm" data-act="leave">Leave</button>`);
+  scoreFx(G.scores?.[s] || 0, $('#myScore'));
+  maybeIntro(G);
   patch($('#board'), renderLeaderboard(G, s));
   renderChatArea();
   const st = G.state || { screen: 'lobby' };
@@ -108,16 +129,16 @@ $('#chatForm').addEventListener('submit', (e) => {
 // ---------- Lobby ----------
 function showLobby() {
   mount($('#main'), 'lobby', () => `
-    <div class="card dark" style="padding:30px">
+    <div class="card dark row" style="padding:30px;gap:28px;align-items:center"><div style="flex:1 1 320px">
       <span class="row" style="color:var(--green);font-weight:500"><span style="width:10px;height:10px;border-radius:50%;background:var(--green)"></span>Waiting for ${esc(G.meta.hostName || 'your trainer')} to start</span>
       <h1 class="big" style="margin-top:10px">You're in, ${esc((me().name || '').split(' ')[0])}.</h1>
       <p class="lead light">${isTeams(G) ? 'Chat with your team' : 'Say hello in the chat'} while everyone joins. Games appear here as soon as your trainer starts them.</p>
-    </div>
+    </div>${art('lobby.jpg', 'people', 'side-art')}</div>
     <div class="card" id="lobbyTeam"></div>
     <div class="card"><h2>Today's activities</h2><div class="grid2" id="lobbyActs"></div></div>`);
   const s = side();
   if (isTeams(G)) {
-    const mates = list(G.players).filter((p) => p.team === s);
+    const mates = list(G.players).filter((p) => p.team === s && !p.left);
     const c = sideColor(G, s);
     patch($('#lobbyTeam'), `<div class="row between" style="margin-bottom:14px"><h2 style="margin:0">Your team: ${esc(sideName(G, s))}</h2>
       <span class="chip" style="background:${c.color};color:${c.fg}">${mates.length} ${mates.length === 1 ? 'player' : 'players'}</span></div>
@@ -129,7 +150,7 @@ function showLobby() {
   const acts = Object.keys(G.meta.acts || {});
   patch($('#lobbyActs'), acts.map((a) => `<div class="card soft"><strong style="color:var(--logo)">${esc(ACTIVITIES[a].name)}</strong><div class="muted" style="margin-top:4px">${esc(ACTIVITIES[a].skill)}</div></div>`).join(''));
 }
-const avatarOf = (p) => `<span class="av" style="width:40px;height:40px">${icon(p.avatar, 22, '#BBD437', 2.4)}</span>`;
+const avatarOf = (p) => personChip(G, p, 40);
 
 // ---------- Activity shell ----------
 function showActivity(st) {
@@ -419,7 +440,7 @@ function showReflect() {
   const r = G.reflect || {};
   const prompts = Object.keys(r.prompts || REFLECT_PROMPTS).filter((k) => REFLECT_PROMPTS[k]);
   if (!prompts.includes(reflectPrompt)) reflectPrompt = prompts[0];
-  mount($('#main'), 'reflect-' + G.state.round, () => `<div class="card dark"><h1 class="big">Reflections</h1>
+  mount($('#main'), 'reflect-' + G.state.round, () => `<div class="card dark">${art('reflect.jpg', 'chat', 'banner-art')}<h1 class="big">Reflections</h1>
       <p class="lead light">Pick a prompt and share a thought with the group. You can post more than once, and like other people's reflections.</p><div id="rSpot"></div></div>
     <form class="card" data-form="reflect"><span class="lbl">Choose a prompt</span><div class="row" id="rPrompts" style="margin-bottom:14px"></div>
       <label class="sr" for="rText">Your reflection</label><textarea id="rText" class="input" maxlength="280" rows="3" style="height:auto;padding:12px" placeholder="Type your reflection"></textarea>
@@ -432,19 +453,20 @@ function showReflect() {
   patch($('#rWall'), posts.length ? posts.map((p) => {
     const n = Object.keys(p.likes || {}).length, mine = !!p.likes?.[pid];
     return `<div class="post ${r.spotlight === p.id ? 'lit' : ''}"><span class="post-p">${esc(REFLECT_PROMPTS[p.prompt] || '')}</span><p>${esc(p.text)}</p>
-      <div class="row between"><span class="row"><span class="av" style="width:28px;height:28px">${icon(p.avatar, 15, '#BBD437', 2.4)}</span><strong style="color:var(--logo)">${esc(p.name)}${p.pid === pid ? ' (you)' : ''}</strong></span>
+      <div class="row between"><span class="row">${personChip(G, p, 28)}<strong style="color:var(--logo)">${esc(p.name)}${p.pid === pid ? ' (you)' : ''}</strong></span>
       ${p.pid === pid ? `<span class="likes">${icon('heart', 16, '#FF6C36')} ${n}</span>` : `<button class="like ${mine ? 'on' : ''}" data-act="like" data-p="${p.id}" aria-pressed="${mine}" aria-label="Like ${esc(p.name)}'s reflection">${icon('heart', 16, mine ? '#FFFFFF' : '#FF6C36')} ${n}</button>`}</div></div>`;
   }).join('') : '<div class="card"><p class="empty">Be the first to post a reflection.</p></div>');
 }
 
 // ---------- Results ----------
 function showResults() {
-  mount($('#main'), 'results', () => `<div class="card"><h1 class="big">Final results</h1><p class="lead">Thanks for playing. Here's how everyone did.</p><div id="resBoard" style="margin-top:16px"></div></div>
+  const fresh = mount($('#main'), 'results', () => `<div class="card" style="position:relative;overflow:hidden">${art('results.jpg', 'star', 'banner-art')}<h1 class="big">Final results</h1><p class="lead">Thanks for playing. Here's how everyone did.</p><div id="resBoard" style="margin-top:16px"></div></div>
     <div class="card dark"><h2>Badges unlocked</h2><div id="resBadges"></div></div>`);
   const r = ranked(G);
   patch($('#resBoard'), `<div class="grid3" style="align-items:end">${[1, 0, 2].map((i) => r[i] ? `<div style="text-align:center"><strong style="color:var(--logo);font-size:18px">${esc(r[i].name)}</strong>
     <div class="muted">${r[i].score} pts</div><div style="height:${[190, 140, 100][i]}px;background:${['#BBD437', '#007AC6', '#044D66'][i]};color:${i ? '#fff' : '#044D66'};border-radius:14px 14px 0 0;margin-top:8px;display:grid;place-items:start center;padding-top:12px;font-size:56px;font-weight:900">${i + 1}</div></div>` : '<div></div>').join('')}</div>`);
   patch($('#resBadges'), renderBadges(G));
+  if (fresh) confetti($('#main .card'));
 }
 
 // ---------- Actions ----------
@@ -452,6 +474,21 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
   if (act === 'avatar') { avatar = b.dataset.k; drawAvatars(); return; }
+  if (act === 'soundToggle') { sound.toggle(); $('#meBar')._html = undefined; return render(); }
+  if (act === 'leave') { $('#leaveDlg').showModal(); return; }
+  if (act === 'leaveCancel') { $('#leaveDlg').close(); return; }
+  if (act === 'leaveConfirm') {
+    $('#leaveDlg').close();
+    db.update(P('players/' + pid), { left: true, online: false });
+    if (unsub) unsub(); unsub = null;
+    const c = code; G = null; code = null;
+    $('#main').innerHTML = ''; $('#main').dataset.key = '';
+    $('#app').classList.add('hidden'); $('#join').classList.remove('hidden');
+    $('#jCode').value = c; lookUpMode();
+    $('#joinErr').textContent = `You've left the game. Your points are kept: join again with code ${c} any time.`;
+    $('#joinErr').style.color = '#044D66';
+    return;
+  }
   if (act === 'chatTab') { chatTab = b.dataset.t; $('#chatList')._html = undefined; renderChatArea(); return; }
   if (act === 'rPrompt') { reflectPrompt = b.dataset.k; return showReflect(); }
   if (act === 'like') { const liked = G.reflect?.posts?.[b.dataset.p]?.likes?.[pid]; return db.set(P(`reflect/posts/${b.dataset.p}/likes/${pid}`), liked ? null : true); }
@@ -551,7 +588,8 @@ setInterval(() => {
   document.querySelectorAll('[data-timer]').forEach((el) => { el.textContent = t === null ? '--:--' : fmt(t); el.classList.toggle('low', t !== null && t < 30000); });
   const dur = G.state?.duration || 1;
   document.querySelectorAll('[data-bar]').forEach((el) => { el.style.width = (t === null ? 100 : Math.max(0, Math.min(100, (t / dur) * 100))) + '%'; });
-}, 250);
+  clockFx(G);
+}, 125);
 
 // Rejoin automatically after a refresh.
 (async () => {
@@ -559,7 +597,7 @@ setInterval(() => {
   const saved = c && sessionStorage.getItem('ff-pid-' + c);
   if (saved && localStorage.getItem('ff-name')) {
     const p = await db.get(gamePath(c, 'players/' + saved));
-    if (p) { avatar = p.avatar || avatar; $('#jName').value = p.name; $('#joinForm').requestSubmit(); }
+    if (p && !p.left) { avatar = p.avatar || avatar; $('#jName').value = p.name; $('#joinForm').requestSubmit(); }
   }
 })();
 void sides;

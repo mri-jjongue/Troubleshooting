@@ -2,8 +2,10 @@
 import { db, demoMode } from './db.js';
 import {
   esc, list, patch, mount, icon, LOGO, TEAM_SET, isTeams, sides, sideName, sideColor, makeCode,
-  gamePath, addScore, bump, fmt, timeLeft, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup, howText
+  gamePath, addScore, bump, fmt, timeLeft, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup, howText, personChip
 } from './core.js';
+import { sound, soundButton, clockFx, maybeIntro, confetti, actArt, art } from './fx.js';
+sound.init('ff-sound-host', false);
 import { ACTIVITIES, ACTIVITY_ORDER, SPOTS, SPOT_ORDER, FAULTS, TWENTY_LIMIT, AUCTIONS, AUCTION_BUDGET, PERSONAS, REFLECT_PROMPTS, SORT_CATS, TRIAGE_SETS, ESCALATE_SETS, ORDER_SETS, BLIND, BLIND_ORDER, blindPanel, REPLIES, TEAMS_ONLY } from './content.js';
 
 const $ = (s) => document.querySelector(s);
@@ -53,18 +55,22 @@ $('#setupForm').addEventListener('submit', async (e) => {
   openConsole(c);
 });
 
+function drawTop() {
+  $('#topRight').innerHTML = `<span>Join code</span><span class="codebox">${code}</span>
+    <button class="btn ghost-w sm" data-act="copyLink">Copy join link</button>${soundButton(sound.on)}<button class="btn green sm" data-act="endSession">End session</button>`;
+}
 function openConsole(c) {
   code = c;
   $('#setup').classList.add('hidden');
   $('#console').classList.remove('hidden');
-  $('#topRight').innerHTML = `<span>Join code</span><span class="codebox">${c}</span>
-    <button class="btn ghost-w sm" data-act="copyLink">Copy join link</button>`;
+  drawTop();
   db.on(gamePath(c), (v) => { G = v; $('#chatNote').textContent = isTeams(G) ? 'You see every team\'s messages' : 'Everyone sees these messages'; render(); });
 }
 
 // ---------- Render ----------
 function render() {
   if (!G || !G.meta) return;
+  maybeIntro(G);
   const st = G.state || {};
   const key = st.screen + st.act + st.round;
   setWarmup(st.screen === 'activity' && !!st.warmup);
@@ -97,7 +103,7 @@ function lobby() {
   const first = ACTIVITY_ORDER.find((a) => G.meta.acts?.[a]);
   patch($('#lobbyBtns'), (isTeams(G) ? '<button class="btn ghost" data-act="shuffle">Shuffle teams</button>' : '') +
     (first ? `<button class="btn" data-act="view" data-v="${first}">Next: ${esc(ACTIVITIES[first].name)}</button>` : ''));
-  const row = (p) => `<li class="${p.online === false ? 'offline' : ''}"><span class="av" style="width:32px;height:32px">${icon(p.avatar, 18, '#BBD437', 2.4)}</span>${esc(p.name)}
+  const row = (p) => `<li class="${p.online === false || p.left ? 'offline' : ''}">${personChip(G, p, 32)}${esc(p.name)}${p.left ? ' <span class="tag">Left</span>' : ''}
     ${isTeams(G) ? `<button data-act="move" data-p="${p.id}" aria-label="Move ${esc(p.name)} to the next team">Move</button>` : ''}
     <button data-act="kick" data-p="${p.id}" aria-label="Remove ${esc(p.name)}" style="margin-left:${isTeams(G) ? '0' : 'auto'}">Remove</button></li>`;
   if (isTeams(G)) {
@@ -127,7 +133,7 @@ function prepare(act) {
   const opts = OPTIONS[act].items();
   const pick = (opts.find((o) => !played[o.id]) || opts[0]).id;
   mount($('#hmain'), `prep-${act}-${n}`, () => `<div class="card" style="display:flex;flex-direction:column;gap:18px">
-    <div><div class="row"><h1 class="big">${esc(a.name)}</h1><span class="chip ${n ? 'g' : 'o'}">Round ${n + 1}${n ? '' : ': warm-up'}</span></div><p class="lead">${esc(a.skill)}.</p></div>
+    <div class="row" style="gap:24px;align-items:center"><div style="flex:1 1 320px"><div class="row"><h1 class="big">${esc(a.name)}</h1><span class="chip ${n ? 'g' : 'o'}">Round ${n + 1}${n ? '' : ': warm-up'}</span></div><p class="lead">${esc(a.skill)}.</p></div>${actArt(act, 'side-art')}</div>
     <div class="howto"><strong>What players see:</strong> ${esc(howText(G, act))}</div>
     <div><label class="lbl" for="pPick">${esc(OPTIONS[act].label)}</label><select id="pPick" class="input">${opts.map((o) => `<option value="${o.id}" ${o.id === pick ? 'selected' : ''}>${played[o.id] ? '(Played) ' : ''}${esc(o.text)}</option>`).join('')}</select>
       <p class="muted" style="margin:6px 0 0">${opts.length} options. Ones you've already played today are marked.</p></div>
@@ -298,7 +304,7 @@ function reflectPrep() {
     <div><button class="btn lg green" data-act="reflectStart">Open the reflection wall for everyone</button></div></div>`);
 }
 function reflectLive() {
-  mount($('#hmain'), 'reflectLive', () => `<div class="card dark"><div class="row between"><h1 class="big">Reflection wall</h1>
+  mount($('#hmain'), 'reflectLive', () => `<div class="card dark">${art('reflect.jpg', 'chat', 'banner-art')}<div class="row between"><h1 class="big">Reflection wall</h1>
       <div class="row"><button class="btn green" data-act="copyReflections">Copy all reflections</button>${G.meta.status === 'ended' ? '<span class="chip o">Game ended</span>' : '<button class="btn ghost-w" data-act="endGame">End game</button>'}</div></div>
       <p class="lead light" id="rCount"></p><div id="rSpot"></div></div>
     <div class="wall" id="rWall"></div>`);
@@ -313,13 +319,13 @@ function reflectLive() {
     <div class="row"><button class="btn sm ${r.spotlight === p.id ? 'dark' : 'ghost'}" data-act="spotlight" data-p="${p.id}">${r.spotlight === p.id ? 'Remove spotlight' : 'Spotlight'}</button><button class="btn sm ghost" data-act="hidePost" data-p="${p.id}">Remove</button></div></div>`).join('')
     : '<div class="card"><p class="empty">Reflections appear here as players post them.</p></div>');
 }
-const avatarSmall = (p) => `<span class="av" style="width:28px;height:28px">${icon(p.avatar, 15, '#BBD437', 2.4)}</span>`;
+const avatarSmall = (p) => personChip(G, p, 28);
 const spotlightCard = (p) => `<div class="spot-card"><span class="post-p">${esc(REFLECT_PROMPTS[p.prompt] || '')}</span><p>"${esc(p.text)}"</p><strong>${esc(p.name)}</strong></div>`;
 
 // ---------- Results ----------
 function results() {
   const showing = G.state?.screen === 'results';
-  mount($('#hmain'), 'results', () => `<div class="card"><div class="row between"><h1 class="big">Final results</h1><div class="row" id="resBtns"></div></div><div id="resBoard" style="margin-top:18px"></div></div>
+  const fresh = mount($('#hmain'), 'results', () => `<div class="card" style="position:relative;overflow:hidden">${art('results.jpg', 'star', 'banner-art')}<div class="row between"><h1 class="big">Final results</h1><div class="row" id="resBtns"></div></div><div id="resBoard" style="margin-top:18px"></div></div>
     <div class="card dark"><h2>Badges unlocked</h2><div id="resBadges"></div></div>`);
   patch($('#resBtns'), (showing ? '<span class="chip g">Showing on everyone\'s screen</span>' : '<button class="btn green" data-act="showResults">Show results to everyone</button>') +
     '<button class="btn" data-act="view" data-v="reflect">Next: Reflections</button>' + (G.meta.status === 'ended' ? '<span class="chip o">Game ended</span>' : '<button class="btn ghost" data-act="endGame">End game</button>'));
@@ -327,6 +333,7 @@ function results() {
   patch($('#resBoard'), `<div class="grid3" style="align-items:end">${[1, 0, 2].map((i) => r[i] ? `<div style="text-align:center"><strong style="color:var(--logo);font-size:18px">${esc(r[i].name)}</strong>
     <div class="muted">${r[i].score} pts</div><div style="height:${[190, 140, 100][i]}px;background:${['#BBD437', '#007AC6', '#044D66'][i]};color:${i ? '#fff' : '#044D66'};border-radius:14px 14px 0 0;margin-top:8px;display:grid;place-items:start center;padding-top:12px;font-size:56px;font-weight:900">${i + 1}</div></div>` : '<div></div>').join('')}</div>`);
   patch($('#resBadges'), renderBadges(G));
+  if (fresh && showing) confetti($('#hmain .card'));
 }
 
 // ---------- Actions ----------
@@ -359,9 +366,17 @@ document.addEventListener('click', async (e) => {
       const init = { spot: { scenario: pick }, twenty: { fault: FAULTS.find((f) => f.id === pick) || FAULTS[0] }, auction: { scenario: pick }, vague: { persona: pick },
         triage: { set: pick }, escalate: { set: pick }, order: { set: pick }, blind: { screen: pick }, reply: { scenario: pick, phase: 'writing' } }[a];
       replyTo = null; prepFor = null;
-      return db.update(P(''), { state: { screen: 'activity', act: a, endsAt: Date.now() + mins * 60000, duration: mins * 60000, round: Date.now(), warmup }, [a]: init,
+      return db.update(P(''), { state: { screen: 'activity', act: a, endsAt: Date.now() + mins * 60000 + 4000, duration: mins * 60000, round: Date.now(), warmup }, [a]: init,
         [`played/${a}/${pick}`]: true, [`rounds/${a}`]: (G.rounds?.[a] || 0) + 1 });
     }
+    case 'soundToggle': sound.toggle(); return drawTop();
+    case 'endSession': return $('#endDlg').showModal();
+    case 'endCancel': return $('#endDlg').close();
+    case 'endToResults': $('#endDlg').close(); view = 'results'; $('#hmain').dataset.key = ''; return db.update(P('state'), { screen: 'results', endsAt: 0 });
+    case 'endToReflect': $('#endDlg').close(); view = 'reflect'; $('#hmain').dataset.key = ''; return render();
+    case 'endGameNow':
+      $('#endDlg').close(); localStorage.removeItem('ff-host-code'); view = 'results'; $('#hmain').dataset.key = '';
+      return db.update(P(''), { 'meta/status': 'ended', 'state/screen': 'results', 'state/endsAt': 0 });
     case 'again': prepFor = view; $('#hmain').dataset.key = ''; return render();
     case 'cancelPrep': prepFor = null; $('#hmain').dataset.key = ''; return render();
     case 'reflectStart': {
@@ -450,5 +465,6 @@ setInterval(() => {
   document.querySelectorAll('[data-timer]').forEach((el) => { el.textContent = t === null ? '--:--' : fmt(t); el.classList.toggle('low', t !== null && t < 30000); });
   const dur = G.state?.duration || 1;
   document.querySelectorAll('[data-bar]').forEach((el) => { el.style.width = (t === null ? 100 : Math.max(0, Math.min(100, (t / dur) * 100))) + '%'; });
-}, 250);
+  clockFx(G);
+}, 125);
 void sideColor;

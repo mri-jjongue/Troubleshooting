@@ -12,7 +12,11 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 export function patch(el, html) { if (el && el._html !== html) { el._html = html; el.innerHTML = html; } }
 // Build a section once per key (e.g. once per activity round).
 export function mount(el, key, build) {
-  if (el.dataset.key !== key) { el.dataset.key = key; el._html = undefined; el.innerHTML = build(); return true; }
+  if (el.dataset.key !== key) {
+    el.dataset.key = key; el._html = undefined; el.innerHTML = build();
+    if (el.id === 'main' || el.id === 'hmain') { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
+    return true;
+  }
   return false;
 }
 
@@ -72,6 +76,13 @@ export const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return
 export const timeLeft = (G) => (G?.state?.endsAt ? G.state.endsAt - Date.now() : null);
 export const timeUp = (G) => { const t = timeLeft(G); return t !== null && t <= 0; };
 
+// Avatars are used in Teams play only. In Individual play, people show as their initials,
+// so everyone stays distinguishable however many join.
+export const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase().replace(/[^A-Z0-9]/g, '') || '?';
+export function personChip(G, p, size = 34) {
+  if (isTeams(G)) return avatarChip(p, size);
+  return `<span class="av av-init" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px">${esc(initials(p?.name))}</span>`;
+}
 export function avatarChip(p, size = 34) {
   const k = p?.avatar || 'lens';
   return `<span class="av" style="width:${size}px;height:${size}px">${icon(k, Math.round(size * 0.55), '#BBD437', 2.4)}</span>`;
@@ -84,7 +95,7 @@ export function renderChat(G, { side, isHost, tab }) {
   if (!msgs.length) return `<p class="empty">No messages yet. Say hello.</p>`;
   return msgs.map((m) => {
     const teamTag = m.to !== 'all' ? `<span class="tag">${esc(isTeams(G) ? sideName(G, m.to) : 'Team')} only</span>` : '';
-    return `<div class="msg ${m.host ? 'msg-host' : ''}">${m.host ? `<span class="av av-host">${esc((m.name || 'H')[0])}</span>` : avatarChip({ avatar: m.avatar }, 30)}
+    return `<div class="msg ${m.host ? 'msg-host' : ''}">${m.host ? `<span class="av av-host">${esc((m.name || 'H')[0])}</span>` : personChip(G, { avatar: m.avatar, name: m.name }, 30)}
       <div><strong>${esc(m.name)}${m.host ? ' (host)' : ''}</strong> ${teamTag}<div>${esc(m.text)}</div></div></div>`;
   }).join('');
 }

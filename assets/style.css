@@ -240,3 +240,65 @@ thead.hot{display:table-header-group}
 .htable{width:100%;border-collapse:collapse;color:var(--logo)}
 .htable th{text-align:left;font-size:13px;color:var(--grey);font-weight:500;padding:6px 0}
 .htable td{padding:10px 8px 10px 0;border-top:1px solid var(--line)}
+
+/* ---------- images (with a branded block until the real image is added) ---------- */
+.art{position:relative;border-radius:16px;overflow:hidden;background:var(--blue);background-image:radial-gradient(rgba(255,255,255,.14) 1.5px,transparent 1.6px);background-size:18px 18px;flex:none}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.art-ph{position:absolute;inset:0;display:none;place-items:center}
+.art.noimg .art-ph{display:grid}
+.hero-art{width:100%;aspect-ratio:16/9;background-color:var(--logo)}
+.side-art{width:260px;aspect-ratio:16/10}
+.banner-art{width:100%;height:150px;margin-bottom:18px}
+@media (max-width:900px){.side-art{width:100%}}
+
+/* ---------- dialogs ---------- */
+.dlg{border:0;border-radius:20px;padding:26px 28px;max-width:520px;width:calc(100% - 32px);color:var(--grey);box-shadow:0 20px 60px rgba(4,77,102,.35)}
+.dlg::backdrop{background:rgba(4,77,102,.55)}
+.dlg h2{font-size:22px;margin-bottom:8px}
+.dlg p{margin:0;line-height:1.5}
+.dlg-opts{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+.dlg-opt{text-align:left;border:2px solid rgba(0,122,198,.25);background:#fff;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;color:var(--logo)}
+.dlg-opt:hover{border-color:var(--blue);background:rgba(0,122,198,.05)}
+.dlg-opt span{font-size:14px;color:var(--grey)}
+.dlg-opt.danger{border-color:rgba(255,108,54,.5)}
+.dlg-opt.danger:hover{border-color:var(--red);background:rgba(255,108,54,.08)}
+
+/* ---------- initials (Individual play) ---------- */
+.av-init{background:var(--blue);color:#fff;font-weight:700;border-radius:50%}
+
+/* ---------- screen change: one gentle entrance ---------- */
+.enter{animation:enter .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes enter{from{opacity:0;transform:translateY(10px)}}
+
+/* ---------- activity intro between rounds ---------- */
+.intro{position:fixed;inset:0;z-index:50;background:var(--logo);display:grid;place-items:center;padding:24px;animation:introIn .35s ease-out}
+.intro.out{animation:introOut .4s ease-in forwards}
+.intro-in{display:flex;flex-wrap:wrap;gap:36px;align-items:center;justify-content:center;max-width:1100px;color:#fff}
+.intro-art{width:min(480px,90vw);aspect-ratio:16/9;box-shadow:0 0 0 6px var(--green)}
+.intro h1{color:#fff;font-size:56px;font-weight:900;letter-spacing:-1px;margin:14px 0 6px;line-height:1.05}
+.intro p{font-size:20px;color:rgba(255,255,255,.85);margin:0}
+.intro-count{font-size:96px;font-weight:900;color:var(--green);line-height:1;margin-top:18px;animation:countPop 1s ease-out infinite}
+@keyframes introIn{from{opacity:0}}
+@keyframes introOut{to{opacity:0;transform:scale(1.03)}}
+@keyframes countPop{0%{transform:scale(1.35);opacity:.4}25%{transform:scale(1);opacity:1}}
+
+/* ---------- timer pressure ---------- */
+.hud{transition:box-shadow .3s}
+.hud.low .timer{color:var(--orange)}
+.hud.crit{box-shadow:0 0 0 4px var(--red);animation:hudFlash 1s ease-in-out infinite}
+.hud.crit .timer{color:#fff;animation:timerBeat .5s ease-in-out infinite}
+.hud.crit .bar i{background:var(--red)}
+@keyframes hudFlash{50%{box-shadow:0 0 0 4px var(--red),0 0 0 12px rgba(255,108,54,.25)}}
+@keyframes timerBeat{50%{transform:scale(1.18)}}
+
+/* ---------- score pop-up ---------- */
+.score-anchor{position:relative}
+.pop{position:absolute;left:50%;top:-4px;transform:translateX(-50%);font-weight:900;font-size:18px;padding:2px 10px;border-radius:999px;pointer-events:none;white-space:nowrap;animation:popUp 1.4s ease-out forwards}
+.pop.up{background:var(--green);color:var(--logo)}
+.pop.down{background:var(--red);color:var(--logo)}
+@keyframes popUp{0%{opacity:0;transform:translate(-50%,8px) scale(.8)}15%{opacity:1;transform:translate(-50%,24px) scale(1.1)}100%{opacity:0;transform:translate(-50%,44px) scale(1)}}
+
+/* ---------- confetti on results ---------- */
+.confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}
+.confetti i{position:absolute;top:-16px;width:9px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{top:110%;transform:translateX(40px) rotate(540deg)}}
