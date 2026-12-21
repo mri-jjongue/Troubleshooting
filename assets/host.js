@@ -2,7 +2,7 @@
 import { db, demoMode } from './db.js';
 import {
   esc, list, patch, mount, icon, LOGO, TEAM_SET, isTeams, sides, sideName, sideColor, makeCode,
-  gamePath, addScore, bump, fmt, timeLeft, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup
+  gamePath, addScore, bump, fmt, timeLeft, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup, howText
 } from './core.js';
 import { ACTIVITIES, ACTIVITY_ORDER, SPOTS, SPOT_ORDER, FAULTS, TWENTY_LIMIT, AUCTIONS, AUCTION_BUDGET, PERSONAS, REFLECT_PROMPTS, SORT_CATS, TRIAGE_SETS, ESCALATE_SETS, ORDER_SETS, BLIND, BLIND_ORDER, blindPanel, REPLIES, TEAMS_ONLY } from './content.js';
 
@@ -59,7 +59,7 @@ function openConsole(c) {
   $('#console').classList.remove('hidden');
   $('#topRight').innerHTML = `<span>Join code</span><span class="codebox">${c}</span>
     <button class="btn ghost-w sm" data-act="copyLink">Copy join link</button>`;
-  db.on(gamePath(c), (v) => { G = v; render(); });
+  db.on(gamePath(c), (v) => { G = v; $('#chatNote').textContent = isTeams(G) ? 'You see every team\'s messages' : 'Everyone sees these messages'; render(); });
 }
 
 // ---------- Render ----------
@@ -128,7 +128,7 @@ function prepare(act) {
   const pick = (opts.find((o) => !played[o.id]) || opts[0]).id;
   mount($('#hmain'), `prep-${act}-${n}`, () => `<div class="card" style="display:flex;flex-direction:column;gap:18px">
     <div><div class="row"><h1 class="big">${esc(a.name)}</h1><span class="chip ${n ? 'g' : 'o'}">Round ${n + 1}${n ? '' : ': warm-up'}</span></div><p class="lead">${esc(a.skill)}.</p></div>
-    <div class="howto"><strong>What players see:</strong> ${esc(a.how)}</div>
+    <div class="howto"><strong>What players see:</strong> ${esc(howText(G, act))}</div>
     <div><label class="lbl" for="pPick">${esc(OPTIONS[act].label)}</label><select id="pPick" class="input">${opts.map((o) => `<option value="${o.id}" ${o.id === pick ? 'selected' : ''}>${played[o.id] ? '(Played) ' : ''}${esc(o.text)}</option>`).join('')}</select>
       <p class="muted" style="margin:6px 0 0">${opts.length} options. Ones you've already played today are marked.</p></div>
     <div class="row" style="gap:28px;align-items:flex-end">
@@ -184,7 +184,7 @@ function ctlTwenty() {
   const lab = { yes: 'Yes', no: 'No', sortof: 'Sort of', irrelevant: 'Doesn\'t matter' };
   patch($('#tQs'), qs.length ? [...qs.filter((q) => !q.answer), ...qs.filter((q) => q.answer).reverse()].map((q) => `<li><div class="qbody">${esc(q.text)}<div class="who">${esc(q.name)}, ${esc(sideName(G, q.side))}</div>
     ${q.answer ? '' : `<div class="row" style="margin-top:8px">${Object.entries(lab).map(([k, v]) => `<button class="btn sm ${k === 'yes' ? 'ok' : k === 'no' ? 'bad' : 'ghost'}" data-act="answer" data-q="${q.id}" data-v="${k}">${v}</button>`).join('')}</div>`}</div>
-    ${q.answer ? `<span class="ans ${q.answer === 'no' ? 'no' : q.answer === 'irrelevant' ? 'wait' : 'yes'}">${lab[q.answer]}</span>` : ''}</li>`).join('') : '<p class="empty">Questions appear here as teams ask them.</p>');
+    ${q.answer ? `<span class="ans ${q.answer === 'no' ? 'no' : q.answer === 'irrelevant' ? 'wait' : 'yes'}">${lab[q.answer]}</span>` : ''}</li>`).join('') : `<p class="empty">Questions appear here as ${isTeams(G) ? 'teams' : 'players'} ask them.</p>`);
   const gs = list(t.guesses).sort((a, b) => (a.id < b.id ? 1 : -1));
   patch($('#tGs'), gs.length ? gs.map((g) => `<li><div class="qbody">${esc(g.text)}<div class="who">${esc(sideName(G, g.side))}</div>
     ${g.verdict ? '' : `<div class="row" style="margin-top:8px"><button class="btn sm ok" data-act="guessRight" data-g="${g.id}">Correct</button><button class="btn sm bad" data-act="guessWrong" data-g="${g.id}">Not quite (-25)</button></div>`}</div>
@@ -197,9 +197,9 @@ function ctlAuction() {
   const sc = AUCTIONS.find((x) => x.id === au.scenario); if (!sc) return;
   mount($('#ctlBody'), 'auction', () => `<div class="card dark row between" style="align-items:flex-start"><div><h2 style="font-size:22px">${esc(sc.title)}</h2>
     <p style="margin:8px 0 0;color:var(--green);font-weight:700">Answer: ${esc(sc.causes[sc.correct])}</p></div><button class="btn green" data-act="auReveal" id="aRev">Reveal key questions</button></div>
-    <div class="card"><h2>Teams</h2><div id="auTable"></div></div>
+    <div class="card"><h2>${isTeams(G) ? 'Teams' : 'Players'}</h2><div id="auTable"></div></div>
     <div class="card"><h2>Key questions</h2><ul class="qlist">${sc.questions.filter((q) => q.key).map((q) => `<li><div class="qbody"><strong>${esc(q.q)}</strong> (${q.cost} pts)<div class="who">${esc(q.a)}</div></div></li>`).join('')}</ul></div>`);
-  patch($('#auTable'), `<table style="width:100%;border-collapse:collapse;color:var(--logo)"><thead><tr style="text-align:left;font-size:13px;color:var(--grey)"><th style="padding:6px 0">Team</th><th>Questions bought</th><th>Points left</th><th>Wrong guesses</th><th>Status</th></tr></thead><tbody>
+  patch($('#auTable'), `<table style="width:100%;border-collapse:collapse;color:var(--logo)"><thead><tr style="text-align:left;font-size:13px;color:var(--grey)"><th style="padding:6px 0">${isTeams(G) ? 'Team' : 'Player'}</th><th>Questions bought</th><th>Points left</th><th>Wrong guesses</th><th>Status</th></tr></thead><tbody>
     ${sides(G).map((s) => { const b = Object.keys(au.bought?.[s.id] || {}).length; const d = au.diagnosis?.[s.id]; const w = Object.keys(au.wrong?.[s.id] || {}).length;
       return `<tr style="border-top:1px solid var(--line)"><td style="padding:10px 0;font-weight:700">${esc(s.name)}</td><td>${b}</td><td>${AUCTION_BUDGET - (au.spent?.[s.id] || 0)}</td><td>${w}</td><td>${d?.correct ? '<span class="chip g">Solved</span>' : '<span class="muted">Investigating</span>'}</td></tr>`; }).join('')}</tbody></table>`);
   $('#aRev').disabled = !!au.revealed;
@@ -219,11 +219,11 @@ function ctlVague() {
         <div class="quick" style="margin-top:10px">${per.replies.map((r) => `<button type="button" data-act="quick" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="vSend" disabled>Send reply</button><label class="row" style="color:var(--logo);font-weight:500"><input type="checkbox" id="vStar"> Star this question (+25)</label></div></form>
       <div class="card"><h2>Diagnoses</h2><ul class="qlist" id="vDiag"></ul></div></div></div>
-    <div class="card"><h2>Questions from teams</h2><ul class="qlist" id="vQs" style="max-height:none"></ul></div>`);
+    <div class="card"><h2>Questions from ${isTeams(G) ? 'teams' : 'players'}</h2><ul class="qlist" id="vQs" style="max-height:none"></ul></div>`);
   const qs = list(v.questions).sort((a, b) => (a.id < b.id ? 1 : -1));
   patch($('#vQs'), qs.length ? [...qs.filter((q) => !q.reply), ...qs.filter((q) => q.reply)].map((q) => `<li style="${replyTo === q.id ? 'outline:3px solid var(--blue)' : ''}"><div class="qbody"><strong>${esc(q.text)}</strong>
     <div class="who">${esc(q.name)}, ${esc(sideName(G, q.side))}</div>${q.reply ? `<div style="margin-top:4px">${esc(per.customer)}: ${esc(q.reply)}</div>` : ''}</div>
-    ${q.star ? `<span class="chip g">${icon('star', 14, '#044D66')} +25</span>` : ''}${q.reply ? '' : `<button class="btn sm" data-act="replyTo" data-q="${q.id}">Reply</button>`}</li>`).join('') : '<p class="empty">Questions appear here as teams ask them.</p>');
+    ${q.star ? `<span class="chip g">${icon('star', 14, '#044D66')} +25</span>` : ''}${q.reply ? '' : `<button class="btn sm" data-act="replyTo" data-q="${q.id}">Reply</button>`}</li>`).join('') : `<p class="empty">Questions appear here as ${isTeams(G) ? 'teams' : 'players'} ask them.</p>`);
   const ds = list(v.diagnosis).sort((a, b) => (a.id < b.id ? 1 : -1));
   patch($('#vDiag'), ds.length ? ds.map((d) => `<li><div class="qbody">${esc(d.text)}<div class="who">${esc(sideName(G, d.side))}</div>
     ${d.verdict ? '' : `<div class="row" style="margin-top:8px"><button class="btn sm ok" data-act="vRight" data-d="${d.id}">Correct</button><button class="btn sm bad" data-act="vWrong" data-d="${d.id}">Not quite</button></div>`}</div>
@@ -237,8 +237,8 @@ function ctlSort(act) {
   const set = (act === 'triage' ? TRIAGE_SETS : ESCALATE_SETS).find((x) => x.id === node.set); if (!set) return;
   const cats = SORT_CATS[act], lab = (id) => cats.find((c) => c.id === id)?.label || id;
   mount($('#ctlBody'), 'sort-' + act + node.set, () => `<div class="card"><div class="row between"><h2>${esc(set.name)}</h2><button class="btn green" data-act="sortReveal" id="sRev">Reveal answers to everyone</button></div><div id="sortTeams"></div></div>
-    <div class="card"><h2>Answers and how teams voted</h2><ul class="qlist" id="sItems" style="max-height:none"></ul></div>`);
-  patch($('#sortTeams'), `<table class="htable"><thead><tr><th>Team</th><th>Answered</th><th>Status</th></tr></thead><tbody>${sides(G).map((s) => {
+    <div class="card"><h2>Answers and how ${isTeams(G) ? 'teams' : 'players'} answered</h2><ul class="qlist" id="sItems" style="max-height:none"></ul></div>`);
+  patch($('#sortTeams'), `<table class="htable"><thead><tr><th>${isTeams(G) ? 'Team' : 'Player'}</th><th>Answered</th><th>Status</th></tr></thead><tbody>${sides(G).map((s) => {
     const n = Object.keys(node.ans?.[s.id] || {}).length, l = node.locked?.[s.id];
     return `<tr><td><strong>${esc(s.name)}</strong></td><td>${n} of ${set.items.length}</td><td>${l ? `<span class="chip g">Locked in: ${l.score} pts</span>` : '<span class="muted">Deciding</span>'}</td></tr>`;
   }).join('')}</tbody></table>`);
@@ -251,7 +251,7 @@ function ctlOrder() {
   const node = G.order || {}, set = ORDER_SETS.find((x) => x.id === node.set); if (!set) return;
   mount($('#ctlBody'), 'order-' + node.set, () => `<div class="card"><div class="row between"><h2>${esc(set.name)}</h2><button class="btn green" data-act="ordReveal" id="oRev">Reveal the right order</button></div><div id="oTeams"></div></div>
     <div class="card"><h2>The right order</h2><ol class="olist">${set.steps.map((st, i) => `<li><span class="onum">${i + 1}</span><span class="otxt">${esc(st)}</span></li>`).join('')}</ol></div>`);
-  patch($('#oTeams'), `<table class="htable"><thead><tr><th>Team</th><th>Status</th></tr></thead><tbody>${sides(G).map((s) => {
+  patch($('#oTeams'), `<table class="htable"><thead><tr><th>${isTeams(G) ? 'Team' : 'Player'}</th><th>Status</th></tr></thead><tbody>${sides(G).map((s) => {
     const l = node.locked?.[s.id];
     return `<tr><td><strong>${esc(s.name)}</strong></td><td>${l ? `<span class="chip g">Locked in: ${l.right} of ${set.steps.length} right, ${l.score} pts</span>` : node.ord?.[s.id] ? '<span class="muted">Sorting</span>' : '<span class="muted">Not started</span>'}</td></tr>`;
   }).join('')}</tbody></table>`);
@@ -283,9 +283,9 @@ function ctlReply() {
   const n = Object.keys(node.replies || {}).length, voters = Object.keys(node.votes || {}).length;
   patch($('#rpBtns'), phase === 'writing' ? `<button class="btn green" data-act="replyVote" ${n ? '' : 'disabled'}>Close writing and start voting</button>`
     : phase === 'voting' ? `<button class="btn green" data-act="replyReveal">Reveal votes and award points</button>` : '<span class="chip g">Votes revealed and points awarded</span>');
-  patch($('#rpPhase'), phase === 'writing' ? `${n} of ${sides(G).length} replies submitted.` : phase === 'voting' ? `${voters} ${voters === 1 ? 'person has' : 'people have'} voted. Replies are shown to players without team names.` : 'Click Host\'s pick on your favourite for 50 bonus points.');
+  patch($('#rpPhase'), phase === 'writing' ? `${n} of ${sides(G).length} replies submitted.` : phase === 'voting' ? `${voters} ${voters === 1 ? 'person has' : 'people have'} voted. Replies are shown to players without names.` : 'Click Host\'s pick on your favourite for 50 bonus points.');
   patch($('#rpList'), Object.entries(node.replies || {}).map(([sd, r]) => `<div class="post ${node.pick === sd ? 'lit' : ''}"><span class="post-p">${esc(sideName(G, sd))}${phase !== 'writing' ? `: ${counts[sd] || 0} ${counts[sd] === 1 ? 'vote' : 'votes'}` : ''}</span><p>${esc(r.text)}</p>
-    ${phase === 'reveal' ? (node.pick ? (node.pick === sd ? '<span class="chip g">Host\'s pick +50</span>' : '') : `<button class="btn sm ghost" data-act="replyPick" data-s="${sd}">Host's pick (+50)</button>`) : ''}</div>`).join('') || '<div class="card"><p class="empty">Replies appear here as teams submit them.</p></div>');
+    ${phase === 'reveal' ? (node.pick ? (node.pick === sd ? '<span class="chip g">Host\'s pick +50</span>' : '') : `<button class="btn sm ghost" data-act="replyPick" data-s="${sd}">Host's pick (+50)</button>`) : ''}</div>`).join('') || `<div class="card"><p class="empty">Replies appear here as ${isTeams(G) ? 'teams' : 'players'} submit them.</p></div>`);
 }
 
 // ---------- Reflections ----------

@@ -2,7 +2,7 @@
 import { db, demoMode } from './db.js';
 import {
   esc, list, uid, patch, mount, icon, LOGO, AVATAR_KEYS, isTeams, sideOf, sideName, sideColor, sides,
-  gamePath, addScore, bump, fmt, timeLeft, timeUp, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup, seededShuffle
+  gamePath, addScore, bump, fmt, timeLeft, timeUp, renderChat, sendChat, renderLeaderboard, renderBadges, renderDebrief, ranked, setWarmup, seededShuffle, howText
 } from './core.js';
 import { ACTIVITIES, SPOTS, spotPanel, TWENTY_LIMIT, AUCTIONS, AUCTION_BUDGET, PERSONAS, REFLECT_PROMPTS, SORT_CATS, TRIAGE_SETS, ESCALATE_SETS, ORDER_SETS, BLIND, blindPanel, REPLIES } from './content.js';
 const spotSc = () => SPOTS[G?.spot?.scenario] || SPOTS.charges;
@@ -32,7 +32,7 @@ $('#joinForm').addEventListener('submit', async (e) => {
   const name = $('#jName').value.trim();
   const err = $('#joinErr');
   if (c.length !== 6) { err.textContent = 'Game codes are 6 characters. Check the code in the Teams chat.'; return; }
-  if (!name) { err.textContent = 'Enter your name so your team knows who you are.'; return; }
+  if (!name) { err.textContent = 'Enter your name so everyone knows who you are.'; return; }
   err.textContent = 'Joining...';
   const meta = await db.get(gamePath(c, 'meta'));
   if (!meta) { err.textContent = `No game found with code ${c}. Check the code with your trainer.`; return; }
@@ -66,7 +66,7 @@ function render() {
   if (!G || !G.meta) { $('#main').innerHTML = '<div class="card"><h2>This game has closed</h2><p>Ask your trainer for a new code.</p></div>'; return; }
   if (!me()) { $('#main').innerHTML = '<div class="card"><h2>You\'ve been removed from this game</h2><p>Refresh the page to join again.</p></div>'; return; }
   const s = side();
-  const teamName = isTeams(G) ? sideName(G, s) : 'Solo';
+  const teamName = isTeams(G) ? sideName(G, s) : 'Individual play';
   patch($('#teamPill'), esc(teamName));
   patch($('#meBar'), `<span><strong style="font-size:18px">${G.scores?.[s] || 0}</strong> pts</span>
     <span style="display:flex;align-items:center;gap:8px;background:var(--logo);border-radius:999px;padding:4px 14px 4px 4px">
@@ -111,7 +111,7 @@ function showLobby() {
     <div class="card dark" style="padding:30px">
       <span class="row" style="color:var(--green);font-weight:500"><span style="width:10px;height:10px;border-radius:50%;background:var(--green)"></span>Waiting for ${esc(G.meta.hostName || 'your trainer')} to start</span>
       <h1 class="big" style="margin-top:10px">You're in, ${esc((me().name || '').split(' ')[0])}.</h1>
-      <p class="lead light">Chat with your team while everyone joins. Games appear here as soon as your trainer starts them.</p>
+      <p class="lead light">${isTeams(G) ? 'Chat with your team' : 'Say hello in the chat'} while everyone joins. Games appear here as soon as your trainer starts them.</p>
     </div>
     <div class="card" id="lobbyTeam"></div>
     <div class="card"><h2>Today's activities</h2><div class="grid2" id="lobbyActs"></div></div>`);
@@ -137,7 +137,7 @@ function showActivity(st) {
   const built = mount($('#main'), `act-${st.act}-${st.round}`, () => `
     <div class="hud"><h1>${esc(a.name)}</h1><span class="chip ${st.warmup ? 'o' : 'g'}">Round ${G.rounds?.[st.act] || 1}${st.warmup ? ': warm-up' : ''}</span><div class="bar"><i data-bar style="width:100%"></i></div>
       <span class="timer" data-timer>--:--</span><span id="hudExtra" class="row"></span></div>
-    <div class="howto">${st.warmup ? '<strong>Warm-up round: points don\'t count.</strong> ' : ''}${esc(a.how)}</div>
+    <div class="howto">${st.warmup ? '<strong>Warm-up round: points don\'t count.</strong> ' : ''}${esc(howText(G, st.act))}</div>
     <div class="timesup">Time's up. Watch the host's screen for results.</div>
     <div id="actBody"></div>`);
   const fn = { spot: playSpot, twenty: playTwenty, auction: playAuction, vague: playVague, triage: playSort, escalate: playSort, order: playOrder, blind: playBlind, reply: playReply }[st.act];
@@ -216,7 +216,7 @@ function playTwenty(built) {
   const pending = qs.some((q) => q.side === s && !q.answer);
   const solved = !!t.solved?.[s];
   $('#tqAskBtn').disabled = pending || solved || answered >= TWENTY_LIMIT || !!t.revealed;
-  patch($('#tqAskNote'), solved ? 'Your team solved it. Nice work.' : pending ? 'Waiting for the host to answer your last question.' : answered >= TWENTY_LIMIT ? 'All 20 questions are used. Make your best guess.' : 'One question at a time per team. Everyone sees every answer.');
+  patch($('#tqAskNote'), solved ? (isTeams(G) ? 'Your team solved it. Nice work.' : 'You solved it. Nice work.') : pending ? 'Waiting for the host to answer your last question.' : answered >= TWENTY_LIMIT ? 'All 20 questions are used. Make your best guess.' : (isTeams(G) ? 'One question at a time per team.' : 'One question at a time each.') + ' Everyone sees every answer.');
   const gs = list(t.guesses).filter((g) => g.side === s);
   $('#tqGuessBtn').disabled = solved || gs.some((g) => !g.verdict) || !!t.revealed;
   patch($('#tqGuesses'), gs.map((g) => `<li><div class="qbody">${esc(g.text)}</div>${g.verdict === 'right' ? '<span class="ans yes">Correct</span>' : g.verdict === 'wrong' ? '<span class="ans no">Not quite</span>' : '<span class="ans wait">Checking...</span>'}</li>`).join(''));
@@ -246,7 +246,7 @@ function playAuction(built) {
   }).join(''));
   const wrong = au.wrong?.[s] || {};
   patch($('#auCause'), sc.causes.map((c, i) => `<button data-act="diagnose" data-i="${i}" class="${wrong[i] ? 'wrong' : ''} ${done && i === sc.correct ? 'right' : ''}" ${done || wrong[i] ? 'disabled' : ''}>${esc(c)}</button>`).join('') +
-    (done ? `<p style="color:var(--cool);font-weight:700;margin:6px 0 0">Correct! ${G.state?.warmup ? `That would have scored ${100 + left} points.` : `Your team scored ${100 + left} points.`}</p>` : ''));
+    (done ? `<p style="color:var(--cool);font-weight:700;margin:6px 0 0">Correct! ${G.state?.warmup ? `That would have scored ${100 + left} points.` : `${isTeams(G) ? 'Your team' : 'You'} scored ${100 + left} points.`}</p>` : ''));
   patch($('#hudExtra'), done ? '<span class="chip g">Solved</span>' : '');
 }
 
@@ -296,7 +296,7 @@ function playSort(built) {
   if (built) {
     $('#actBody').innerHTML = `<div class="card dark"><h2 style="font-size:24px">${esc(set.name)}</h2><p class="lead light" style="margin-top:6px">${esc(set.intro)}</p></div>
       <div id="sortList" style="display:flex;flex-direction:column;gap:12px"></div>
-      <div class="card row between"><strong style="color:var(--logo)" id="sortStatus"></strong><button class="btn lg green needs-time" data-act="sortLock" id="sortLock">Lock in our answers</button></div>`;
+      <div class="card row between"><strong style="color:var(--logo)" id="sortStatus"></strong><button class="btn lg green needs-time" data-act="sortLock" id="sortLock">Lock in ${isTeams(G) ? 'our' : 'my'} answers</button></div>`;
   }
   const ans = node.ans?.[s] || {}, locked = node.locked?.[s], rev = !!node.reveal;
   const items = seededShuffle(set.items, G.state.round);
@@ -318,9 +318,9 @@ const orderStart = (set) => seededShuffle(set.steps.map((_, i) => 's' + i), G.st
 function playOrder(built) {
   const node = G.order || {}, s = side(), set = orderSet(node.set); if (!set) return;
   if (built) {
-    $('#actBody').innerHTML = `<div class="card dark"><h2 style="font-size:24px">${esc(set.name)}</h2><p class="lead light" style="margin-top:6px">Put these steps in the order you'd do them. Anyone in your team can move them.</p></div>
+    $('#actBody').innerHTML = `<div class="card dark"><h2 style="font-size:24px">${esc(set.name)}</h2><p class="lead light" style="margin-top:6px">Put these steps in the order you'd do them.${isTeams(G) ? ' Anyone in your team can move them.' : ''}</p></div>
       <ol class="olist" id="ordList"></ol>
-      <div class="card row between"><strong style="color:var(--logo)" id="ordStatus"></strong><button class="btn lg green needs-time" data-act="ordLock" id="ordLock">Lock in our order</button></div>`;
+      <div class="card row between"><strong style="color:var(--logo)" id="ordStatus"></strong><button class="btn lg green needs-time" data-act="ordLock" id="ordLock">Lock in ${isTeams(G) ? 'our' : 'my'} order</button></div>`;
   }
   const ids = (node.ord?.[s] || orderStart(set)).split(','), locked = node.locked?.[s], rev = !!node.reveal;
   patch($('#ordList'), ids.map((id, pos) => {

@@ -6,6 +6,7 @@ export const ACTIVITIES = {
     skill: 'Compare a working setup with a broken one',
     minutes: 3,
     how: 'Click every difference on the customer\'s screen. +100 per find, double points after 3 in a row, -25 for a wrong click. Each team has 2 hints.',
+    howSolo: 'Click every difference on the customer\'s screen. +100 per find, double points after 3 in a row, -25 for a wrong click. You have 2 hints.',
     debrief: {
       title: 'You compared a broken setup with a known-good one',
       intro: 'The working site was your reference. Every difference you found is a real cause we see in the support queue.',
@@ -23,6 +24,7 @@ export const ACTIVITIES = {
     name: '20 Questions: Fault Edition',
     skill: 'Narrow down a problem with yes/no questions',
     minutes: 8,
+    howSolo: 'The host is thinking of something that\'s broken and why. Ask yes/no questions, one at a time each. Everyone sees every answer. Guess the fault: the fewer questions used, the more points. A wrong guess costs 25.',
     how: 'The host is thinking of something that\'s broken and why. Ask yes/no questions (one at a time per team). Everyone sees every answer. Guess the fault: the fewer questions used, the more points. A wrong guess costs 25.',
     debrief: {
       title: 'Good questions halve the problem',
@@ -30,7 +32,7 @@ export const ACTIVITIES = {
       rows: [
         ['Broad questions first ("Is it electrical?")', 'Start wide: is it one user or everyone, one screen or the whole system?', 'Scope the problem'],
         ['Questions that rule things out', 'Each answer should remove a group of causes, not just one.', 'Divide and conquer'],
-        ['Learning from other teams\' questions', 'Read the ticket history and notes before you ask the customer again.', 'Use what\'s already known'],
+        ['Learning from other people\'s questions', 'Read the ticket history and notes before you ask the customer again.', 'Use what\'s already known'],
         ['Guessing too early cost points', 'Jumping to a fix before you understand the problem wastes the customer\'s time.', 'Diagnose before you fix']
       ],
       discuss: ['Which question gave away the most information?', 'Which questions could you have skipped?']
@@ -40,10 +42,11 @@ export const ACTIVITIES = {
     name: 'Question Auction',
     skill: 'Choose which questions are worth asking',
     minutes: 8,
+    howSolo: 'You have 100 points to spend. Buy questions to reveal the answers, then pick the root cause. Correct diagnosis: 100 + the points you have left. A wrong diagnosis costs 20.',
     how: 'Your team has 100 points to spend. Buy questions to reveal the answers, then pick the root cause. Correct diagnosis: 100 + the points you have left. A wrong diagnosis costs 20.',
     debrief: {
       title: 'Every question costs the customer\'s time',
-      intro: 'The teams that won didn\'t ask the most questions. They asked the ones that pointed at the cause.',
+      intro: 'The winners didn\'t ask the most questions. They asked the ones that pointed at the cause.',
       rows: [
         ['Cheap questions that confirmed the obvious', 'Questions the customer already answered in their first message.', 'Read before you ask'],
         ['"What changed?" was worth buying', 'Most faults follow a change: an update, a new setting, a new person.', 'Find what changed'],
@@ -58,6 +61,7 @@ export const ACTIVITIES = {
     skill: 'Draw out the details the customer doesn\'t know matter',
     minutes: 10,
     how: 'The host plays a customer who only answers exactly what you ask. Ask questions to find the real problem, then send your diagnosis. Great questions earn a star (+25). A correct diagnosis earns 100, and the first team gets 50 extra.',
+    howSolo: 'The host plays a customer who only answers exactly what you ask. Ask questions to find the real problem, then send your diagnosis. Great questions earn a star (+25). A correct diagnosis earns 100, and the first person to get it gets 50 extra.',
     debrief: {
       title: 'Customers don\'t know which details matter',
       intro: '"It\'s broken" is where every conversation starts. Your questions turn it into a problem you can solve.',
@@ -331,6 +335,7 @@ Object.assign(ACTIVITIES, {
     name: 'Triage Tower',
     skill: 'Prioritise issues by impact and urgency',
     minutes: 6,
+    howSolo: 'Give each issue a priority from P1 (critical) to P4 (low), then lock in your answers. Exact match: 25 points. One level out: 10 points.',
     how: 'Give each issue a priority from P1 (critical) to P4 (low). Agree as a team, then lock in your answers. Exact match: 25 points. One level out: 10 points.',
     debrief: {
       title: 'Priority is impact plus urgency, not who shouts loudest',
@@ -341,6 +346,7 @@ Object.assign(ACTIVITIES, {
         ['One user with a workaround was P3', 'Still important to that user, but it can wait behind the big ones.', 'Look for a workaround'],
         ['How-to questions and cosmetic issues were P4', 'Answer them well, just not before an outage.', 'Prioritise, then communicate the timeframe']
       ],
+      discussSolo: ['Which issue was hardest to decide?', 'How would you explain a P3 to a customer who thinks it\'s urgent?'],
       discuss: ['Which issue did your team argue about most?', 'How would you explain a P3 to a customer who thinks it\'s urgent?']
     }
   },
@@ -348,6 +354,7 @@ Object.assign(ACTIVITIES, {
     name: 'Escalate or Own It',
     skill: 'Decide when to resolve, escalate or ask for more info',
     minutes: 6,
+    howSolo: 'For each issue, choose: resolve it yourself, escalate it, or ask the customer for more info. Then lock in your answers. 25 points per correct call.',
     how: 'For each issue, choose: resolve it yourself, escalate it, or ask the customer for more info. Lock in your answers when your team agrees. 25 points per correct call.',
     debrief: {
       title: 'Know when it\'s yours to fix',
@@ -358,6 +365,7 @@ Object.assign(ACTIVITIES, {
         ['Vague tickets needed more info first', '"It\'s not working" can\'t be resolved or escalated yet.', 'Gather the facts before you act'],
         ['Escalating isn\'t giving up', 'You still own the customer update until it\'s resolved.', 'Stay accountable after escalating']
       ],
+      discussSolo: ['Which call surprised you?', 'What information should always go with an escalation?'],
       discuss: ['Which call surprised your team?', 'What information should always go with an escalation?']
     }
   },
@@ -399,6 +407,7 @@ Object.assign(ACTIVITIES, {
     name: 'Write the Reply',
     skill: 'Write a clear, calm customer update',
     minutes: 8,
+    howSolo: 'Read the customer\'s message and what you know. Write your reply and submit it. Then everyone votes for the best reply (not your own). 25 points per vote, plus 50 for the host\'s pick.',
     how: 'Read the customer\'s message and what you know. Agree on a reply in your team chat and submit it. Then everyone votes for the best reply (not your own). 25 points per vote, plus 50 for the host\'s pick.',
     debrief: {
       title: 'A great update makes the customer feel looked after',

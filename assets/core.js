@@ -45,6 +45,8 @@ export const TEAM_SET = [
 ];
 
 export const isTeams = (G) => G?.meta?.mode === 'teams';
+// Instructions and wording that suit the play mode.
+export const howText = (G, act) => (!isTeams(G) && ACTIVITIES[act]?.howSolo) || ACTIVITIES[act]?.how || '';
 export const sideOf = (G, pid) => (isTeams(G) ? G.players?.[pid]?.team || '' : pid);
 export function sides(G) {
   if (isTeams(G)) return list(G.teams).map((t) => ({ id: t.id, name: t.name, color: t.color, fg: t.fg }));
@@ -113,7 +115,7 @@ export function computeBadges(G) {
   const pn = (pid) => G.players?.[pid]?.name || 'Someone';
   const sharp = best('finds'); if (sharp) out.push({ icon: 'eye', name: 'Sharp Eye', why: `Most differences found (${sharp.v})`, who: pn(sharp.pid) });
   const qm = best('stars'); if (qm) out.push({ icon: 'star', name: 'Question Master', why: `Most questions starred by the host (${qm.v})`, who: pn(qm.pid) });
-  const tp = best('chats'); if (tp) out.push({ icon: 'people', name: 'Team Player', why: `Most chat messages (${tp.v})`, who: pn(tp.pid) });
+  const tp = best('chats'); if (tp) out.push({ icon: 'people', name: isTeams(G) ? 'Team Player' : 'Great Communicator', why: `Most chat messages (${tp.v})`, who: pn(tp.pid) });
   const ask = best('asked'); if (ask) out.push({ icon: 'bulb', name: 'Curious Mind', why: `Asked the most questions (${ask.v})`, who: pn(ask.pid) });
   const solved = Object.entries(G.twenty?.solved || {}).sort((a, b) => a[1].qUsed - b[1].qUsed)[0];
   if (solved) out.push({ icon: 'target', name: 'Fast Diagnosis', why: `Cracked 20 Questions after ${solved[1].qUsed} ${solved[1].qUsed === 1 ? 'question' : 'questions'}`, who: sideName(G, solved[0]) });
@@ -141,5 +143,5 @@ export function renderDebrief(act, G) {
   return `<h1 class="big">${esc(a.debrief.title)}</h1><p class="lead">${esc(a.debrief.intro)}</p>
   <div class="debrief"><div class="dh">In the game</div><div class="dh">In your role</div><div class="dh">The idea from your eLearning</div>
   ${rows.map((r) => `<div class="dc g">${icon('check', 16, '#0F845A', 3)} ${esc(r[0])}</div><div class="dc">${esc(r[1])}</div><div class="dc c">${esc(r[2])}</div>`).join('')}</div>
-  <div class="card soft"><h3>Talk it through</h3><ul>${a.debrief.discuss.map((d) => `<li>${esc(d)}</li>`).join('')}</ul></div>`;
+  <div class="card soft"><h3>Talk it through</h3><ul>${((G && !isTeams(G) && a.debrief.discussSolo) || a.debrief.discuss).map((d) => `<li>${esc(d)}</li>`).join('')}</ul></div>`;
 }
