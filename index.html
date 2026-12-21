@@ -15,7 +15,7 @@
 <section id="join" style="min-height:100vh;background:var(--blue);display:flex;flex-direction:column">
   <header class="top" style="background:none"><div class="brand" id="joinLogo">Fault Finders</div></header>
   <main style="flex:1;display:flex;flex-wrap:wrap;gap:48px;align-items:center;justify-content:center;padding:20px 32px 60px">
-    <div style="flex:1 1 400px;max-width:520px;color:#fff">
+    <div style="flex:1 1 400px;max-width:520px;color:#fff"><div id="joinHero" style="margin-bottom:24px"></div>
       <h1 style="color:#fff;font-size:60px;line-height:1;font-weight:900;letter-spacing:-1.5px;margin:0">Find the fault before the clock does.</h1>
       <p style="font-size:19px;line-height:1.55;color:rgba(255,255,255,.88);max-width:40ch">Your trainer has shared a 6-character code in the Teams chat. Enter it to join the troubleshooting workshop.</p>
     </div>
@@ -28,7 +28,7 @@
         <label class="lbl" for="jName">Your name</label>
         <input id="jName" class="input" maxlength="24" required placeholder="First name and initial">
       </div>
-      <fieldset style="border:0;margin:0;padding:0">
+      <fieldset id="avatarSet" class="hidden" style="border:0;margin:0;padding:0">
         <legend class="lbl">Pick your avatar</legend>
         <div id="avatars" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px"></div>
       </fieldset>
@@ -60,6 +60,11 @@
     </aside>
   </div>
 </section>
+<dialog id="leaveDlg" class="dlg" aria-labelledby="leaveTitle">
+  <h2 id="leaveTitle">Leave the game?</h2>
+  <p>You'll leave this session now. Your points are kept, and you can join again later with the same code.</p>
+  <div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn ghost" data-act="leaveCancel">Stay in the game</button><button class="btn bad" data-act="leaveConfirm">Leave the game</button></div>
+</dialog>
 <script type="module" src="assets/player.js"></script>
 </body>
 </html>

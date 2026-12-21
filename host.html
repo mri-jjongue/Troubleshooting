@@ -49,6 +49,16 @@
     </div>
   </aside>
 </section>
+<dialog id="endDlg" class="dlg" aria-labelledby="endTitle">
+  <h2 id="endTitle">Wrap up the session</h2>
+  <p>Running over time? Skip straight to the wrap-up, or end the game for everyone.</p>
+  <div class="dlg-opts">
+    <button class="dlg-opt" data-act="endToResults"><strong>Skip to final results</strong><span>Stops any round and shows the podium and badges on everyone's screen.</span></button>
+    <button class="dlg-opt" data-act="endToReflect"><strong>Go to reflections</strong><span>Opens the reflections setup so you can finish with the wall.</span></button>
+    <button class="dlg-opt danger" data-act="endGameNow"><strong>End the game now</strong><span>Shows final results and closes the game. Nobody can join with this code again.</span></button>
+  </div>
+  <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn ghost" data-act="endCancel">Keep playing</button></div>
+</dialog>
 <script type="module" src="assets/host.js"></script>
 </body>
 </html>
